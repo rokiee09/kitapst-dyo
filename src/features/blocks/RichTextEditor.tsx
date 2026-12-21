@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import type { JSONContent } from "@tiptap/react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -7,8 +7,11 @@ import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
 import TextAlign from "@tiptap/extension-text-align";
 import { TextStyleKit } from "@tiptap/extension-text-style";
+import { registerEditor, unregisterEditor } from "@/features/blocks/editorRegistry";
 import { useSlashCommands } from "@/features/editor/SlashCommandMenu";
 import { useEditorStore } from "@/stores/editorStore";
+
+let carriedFocus: { blockId: string; from: number; to: number; at: number } | null = null;
 
 interface RichTextEditorProps {
   blockId: string;
@@ -27,6 +30,7 @@ export function RichTextEditor({
   const scheduleSave = useEditorStore((state) => state.scheduleSave);
   const setActiveEditor = useEditorStore((state) => state.setActiveEditor);
   const locateQuery = useEditorStore((state) => state.locateQuery);
+  const focusRequested = useEditorStore((state) => state.focusBlockId === blockId);
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -71,12 +75,41 @@ export function RichTextEditor({
   const slashMenu = useSlashCommands(editable ? editor : null, blockId);
 
   useEffect(() => {
+    if (editor) registerEditor(blockId, editor);
     return () => {
+      if (editor) unregisterEditor(blockId, editor);
       if (useEditorStore.getState().activeEditor === editor) {
         setActiveEditor(null);
       }
     };
-  }, [editor, setActiveEditor]);
+  }, [editor, blockId, setActiveEditor]);
+
+  useEffect(() => {
+    if (!editor || !editable || !focusRequested) return;
+    editor.commands.focus("end");
+    // Blok sayfa yerleşimiyle yeniden kurulursa imleç yeni kuruluma da geçsin diye istek kısa süre açık kalır.
+    window.setTimeout(() => useEditorStore.getState().clearFocusRequest(blockId), 400);
+  }, [editor, editable, focusRequested, blockId]);
+
+  // Yazarken blok başka sayfaya geçerse editör yeniden kurulur; imleç ve seçim yeni kuruluma taşınır.
+  useLayoutEffect(() => {
+    if (!editor || !editable) return;
+    if (carriedFocus && carriedFocus.blockId === blockId && Date.now() - carriedFocus.at < 1500) {
+      const { from, to } = carriedFocus;
+      carriedFocus = null;
+      const max = editor.state.doc.content.size;
+      editor
+        .chain()
+        .focus()
+        .setTextSelection({ from: Math.min(from, max), to: Math.min(to, max) })
+        .run();
+    }
+    return () => {
+      if (editor.isDestroyed || !editor.isFocused) return;
+      const { from, to } = editor.state.selection;
+      carriedFocus = { blockId, from, to, at: Date.now() };
+    };
+  }, [editor, editable, blockId]);
 
   useEffect(() => {
     if (!editor || !locateQuery || locateQuery.blockId !== blockId) return;

@@ -10,9 +10,9 @@ import { MediaCaption } from "@/features/blocks/MediaCaption";
 import { MediaChrome } from "@/features/blocks/MediaChrome";
 import { readVideoData } from "@/features/blocks/blockData";
 import { isFree, isWrap } from "@/features/blocks/blockStyle";
-import { percentToMm } from "@/features/blocks/mediaLayout";
+import { clampWrapWidth } from "@/features/blocks/freeBounds";
+import { beginWidthResize, setFreeWidth, type ResizeEdge } from "@/features/blocks/freeDrag";
 import { useEditorStore } from "@/stores/editorStore";
-import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { isSafeExternalUrl } from "@/utils/security";
 import { vimeoEmbedUrl, vimeoVideoId, youtubeEmbedUrl, youtubeVideoId } from "@/utils/videoUrls";
 import { cn } from "@/lib/utils";
@@ -21,14 +21,15 @@ import type { ContentBlock } from "@/types/domain";
 export function VideoBlock({ block, editable }: { block: ContentBlock; editable: boolean }) {
   const data = readVideoData(block.data);
   const selected = useEditorStore((state) => state.selectedBlockId === block.id);
-  const book = useWorkspaceStore((state) => state.book);
   const [localSrc, setLocalSrc] = useState<string | null>(null);
   const [thumbSrc, setThumbSrc] = useState<string | null>(null);
   const [resizing, setResizing] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
   const free = isFree(block.style);
   const wrap = isWrap(block.style);
-  const widthPercent = free ? (block.style.width ?? data.width) : data.width;
+  const widthPercent = Math.round(
+    free ? (block.style.width ?? data.width) : wrap ? clampWrapWidth(block.style.width) : data.width,
+  );
   const hasLocal = Boolean(data.relativePath);
   const hasUrl = Boolean(data.url.trim());
   const urlOk = hasUrl && isSafeExternalUrl(data.url);
@@ -82,11 +83,12 @@ export function VideoBlock({ block, editable }: { block: ContentBlock; editable:
   function setWidth(next: number) {
     const clamped = Math.min(100, Math.max(8, Math.round(next)));
     if (free) {
-      const styleNow = block.style;
-      const mm = percentToMm(styleNow.x ?? 58, styleNow.y ?? 8, clamped, book);
+      setFreeWidth(block.id, clamped);
+      return;
+    }
+    if (wrap) {
       useEditorStore.getState().updateBlockLocal(block.id, {
-        data: { ...data, width: clamped },
-        style: { ...styleNow, width: clamped, widthMm: mm.widthMm },
+        style: { ...block.style, width: clampWrapWidth(clamped) },
       });
     } else {
       useEditorStore.getState().updateBlockLocal(block.id, { data: { ...data, width: clamped } });
@@ -94,44 +96,26 @@ export function VideoBlock({ block, editable }: { block: ContentBlock; editable:
     useEditorStore.getState().scheduleSave(block.id);
   }
 
-  function startResize(event: ReactPointerEvent<HTMLButtonElement>, edge: "e" | "se" | "w") {
-    if (!editable) return;
+  function startResize(event: ReactPointerEvent<HTMLButtonElement>, edge: ResizeEdge) {
+    if (!editable || event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const page = frameRef.current?.closest(".book-page");
-    const pageWidth = page?.getBoundingClientRect().width || 720;
-    const startX = event.clientX;
-    const startWidth = widthPercent;
-    const grow = data.align === "center" && !free && !wrap ? 2 : 1;
     setResizing(true);
-
-    function onMove(moveEvent: PointerEvent) {
-      const dx = moveEvent.clientX - startX;
-      const signed = edge === "w" ? -dx : dx;
-      const next = Math.min(100, Math.max(8, Math.round(startWidth + (signed / pageWidth) * 100 * grow)));
-      if (free) {
-        const styleNow =
-          useEditorStore.getState().blocks.find((item) => item.id === block.id)?.style ?? block.style;
-        const mm = percentToMm(styleNow.x ?? 58, styleNow.y ?? 8, next, book);
+    beginWidthResize({
+      blockId: block.id,
+      edge,
+      clientX: event.clientX,
+      keepRatio: true,
+      centered: data.align === "center",
+      writeInlineWidth: (width) => {
+        const current = useEditorStore.getState().blocks.find((item) => item.id === block.id);
+        if (!current) return;
         useEditorStore.getState().updateBlockLocal(block.id, {
-          data: { ...data, width: next },
-          style: { ...styleNow, width: next, widthMm: mm.widthMm },
+          data: { ...(current.data as Record<string, unknown>), width },
         });
-      } else {
-        useEditorStore.getState().updateBlockLocal(block.id, { data: { ...data, width: next } });
-      }
-    }
-
-    function onUp() {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      setResizing(false);
-      useEditorStore.getState().scheduleSave(block.id);
-    }
-
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+      },
+      onEnd: () => setResizing(false),
+    });
   }
 
   async function chooseVideo() {
@@ -178,7 +162,6 @@ export function VideoBlock({ block, editable }: { block: ContentBlock; editable:
       : data.tile && data.align === "right"
         ? "float-right ml-3 mb-2"
         : "";
-  const hasMedia = Boolean(localSrc || youtubeId || vimeoId || urlOk);
 
   return (
     <div className={cn("relative", data.tile ? "min-h-[8rem]" : "space-y-3")}>
@@ -201,17 +184,20 @@ export function VideoBlock({ block, editable }: { block: ContentBlock; editable:
         />
       ) : null}
       <div
-        ref={frameRef}
-        className={cn(
-          "relative min-w-0 overflow-hidden rounded-lg bg-slate-900",
-          alignClass,
-          floatClass,
-          !data.tile && "border border-[#dbe4ef]",
-        )}
+        data-free-extent=""
+        className={cn("min-w-0", !data.tile && "space-y-3", alignClass, floatClass)}
         style={{
           width: free || wrap ? "100%" : `${data.width}%`,
           maxWidth: free || wrap ? "100%" : `${data.width}%`,
         }}
+      >
+      <div className="relative">
+      <div
+        ref={frameRef}
+        className={cn(
+          "relative min-w-0 overflow-hidden rounded-lg bg-slate-900",
+          !data.tile && "border border-[#dbe4ef]",
+        )}
       >
         <div className="relative w-full min-w-0 overflow-hidden pt-[56.25%]">
           <div className={cn("absolute inset-0 min-h-0 min-w-0 overflow-hidden", resizing && "pointer-events-none")}>
@@ -243,24 +229,25 @@ export function VideoBlock({ block, editable }: { block: ContentBlock; editable:
             {data.duration ? <div className="mt-1 text-xs text-[#5b6578]">Süre: {data.duration}</div> : null}
           </div>
         ) : null}
-        {editable && selected && hasMedia ? (
+      </div>
+        {editable && selected ? (
           <>
             <button
               type="button"
               aria-label="Soldan boyutlandır"
-              className="absolute top-1/2 left-0 z-10 h-8 w-3 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize rounded-sm border border-blue-500 bg-white shadow"
+              className="absolute top-1/2 left-0 z-10 h-8 w-3 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize touch-none rounded-sm border border-blue-500 bg-white shadow"
               onPointerDown={(event) => startResize(event, "w")}
             />
             <button
               type="button"
               aria-label="Sağdan boyutlandır"
-              className="absolute top-1/2 right-0 z-10 h-8 w-3 -translate-y-1/2 translate-x-1/2 cursor-ew-resize rounded-sm border border-blue-500 bg-white shadow"
+              className="absolute top-1/2 right-0 z-10 h-8 w-3 -translate-y-1/2 translate-x-1/2 cursor-ew-resize touch-none rounded-sm border border-blue-500 bg-white shadow"
               onPointerDown={(event) => startResize(event, "e")}
             />
             <button
               type="button"
               aria-label="Köşeden boyutlandır"
-              className="absolute right-0 bottom-0 z-10 h-3.5 w-3.5 translate-x-1/2 translate-y-1/2 cursor-nwse-resize rounded-sm border border-blue-500 bg-white shadow"
+              className="absolute right-0 bottom-0 z-10 h-3.5 w-3.5 translate-x-1/2 translate-y-1/2 cursor-nwse-resize touch-none rounded-sm border border-blue-500 bg-white shadow"
               onPointerDown={(event) => startResize(event, "se")}
             />
             <div className="pointer-events-none absolute right-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-white">
@@ -270,7 +257,6 @@ export function VideoBlock({ block, editable }: { block: ContentBlock; editable:
           </>
         ) : null}
       </div>
-      {data.tile ? <div className="clear-both" /> : null}
       <MediaCaption
         blockId={block.id}
         kind="video"
@@ -280,6 +266,8 @@ export function VideoBlock({ block, editable }: { block: ContentBlock; editable:
         editable={editable}
         onChange={(next) => patch(next)}
       />
+      </div>
+      {data.tile ? <div className="clear-both" /> : null}
       {editable && selected ? (
         <div className="mt-2 space-y-2">
           <div className="grid gap-2 sm:grid-cols-2">

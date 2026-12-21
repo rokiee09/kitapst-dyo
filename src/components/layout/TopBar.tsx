@@ -30,7 +30,8 @@ import {
 import { useEditorStore } from "@/stores/editorStore";
 import { useUiStore } from "@/stores/uiStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { chapterService, folderService, projectService } from "@/services";
+import { folderService, projectService } from "@/services";
+import { requestNewChapter } from "@/features/chapters/bookOutline";
 import { importWordIntoChapter } from "@/features/import/importWord";
 import { addBookPage } from "@/features/templates/addBookPage";
 import { BOOK_PAGE_STRUCTURES, type BookPageStructureId } from "@/features/templates/bookPages";
@@ -40,7 +41,6 @@ import type { ReactNode } from "react";
 export function TopBar() {
   const book = useWorkspaceStore((state) => state.book);
   const driveSync = useWorkspaceStore((state) => state.driveSync);
-  const createChapter = useWorkspaceStore((state) => state.createChapter);
   const setView = useUiStore((state) => state.setView);
   const previewing = useUiStore((state) => state.previewing);
   const previewMode = useUiStore((state) => state.previewMode);
@@ -60,7 +60,6 @@ export function TopBar() {
           <div className="truncate text-[11px] text-[#8aa0b8]">{book?.title || tr.subtitle}</div>
         </div>
         <FileMenu
-          createChapter={createChapter}
           setView={setView}
           openBookSettings={openBookSettings}
         />
@@ -130,11 +129,9 @@ export function TopBar() {
 }
 
 function FileMenu({
-  createChapter,
   setView,
   openBookSettings,
 }: {
-  createChapter: ReturnType<typeof useWorkspaceStore.getState>["createChapter"];
   setView: (view: Parameters<ReturnType<typeof useUiStore.getState>["setView"]>[0]) => void;
   openBookSettings: () => void;
 }) {
@@ -148,17 +145,7 @@ function FileMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-56">
         <DropdownMenuLabel>Dosya</DropdownMenuLabel>
-        <DropdownMenuItem
-          onSelect={() => {
-            void (async () => {
-              const chapter = await createChapter(null);
-              if (chapter) {
-                const blocks = await chapterService.setActive(chapter.id);
-                useEditorStore.getState().setBlocks(blocks);
-              }
-            })();
-          }}
-        >
+        <DropdownMenuItem onSelect={() => void requestNewChapter()}>
           <Plus size={14} className="mr-2" />
           Bölüm ekle
         </DropdownMenuItem>

@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { chapterService, templateService } from "@/services";
+import { chapterService } from "@/services";
 import { useEditorStore } from "@/stores/editorStore";
 import { useUiStore } from "@/stores/uiStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
@@ -37,21 +37,4 @@ export async function addBookPage(templateId: BookPageStructureId) {
   useEditorStore.getState().setBlocks(blocks);
   useUiStore.getState().setView("book");
   toast.success(`${page.title} kitabın başına eklendi.`);
-}
-
-export async function applyBookPageToCurrent(templateId: string) {
-  const chapterId = useWorkspaceStore.getState().selectedChapterId;
-  if (!chapterId) {
-    toast.error("Önce bir bölüm seçin.");
-    return;
-  }
-  const bookPage = BOOK_PAGE_STRUCTURES.find((item) => item.id === templateId);
-  if (bookPage) {
-    await addBookPage(bookPage.id);
-    return;
-  }
-  const next = await templateService.apply(chapterId, templateId);
-  useEditorStore.getState().setBlocks(next);
-  useUiStore.getState().setView("book");
-  toast.success("Sayfa yapısı bu bölüme eklendi.");
 }

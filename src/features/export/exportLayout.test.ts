@@ -135,6 +135,36 @@ describe("exportLayout", () => {
     expect(html).toContain('class="sheet book-page"');
   });
 
+  it("serbest bloğu dışa aktarımda yazı alanının içinde tutar", () => {
+    const html = buildPagedHtml({
+      book: book(),
+      chapters: [
+        {
+          id: "ch-1",
+          bookId: "book-1",
+          parentId: null,
+          title: "Bölüm",
+          number: "1",
+          order: 0,
+          createdAt: "",
+          updatedAt: "",
+        },
+      ],
+      blocks: [
+        paragraph("p1", "Merhaba", 0),
+        {
+          ...paragraph("kutu", "Serbest kutu", 1),
+          style: { placement: "freeFront", pageIndex: 0, x: 0, y: 0, width: 40 },
+        },
+      ],
+      assets: {},
+    });
+    // 160 mm sayfada 15 mm sol boşluk %9,38; 210 mm sayfada 15 mm üst boşluk %7,14 eder.
+    expect(html).toContain("left:9.38%");
+    expect(html).toContain("top:7.14%");
+    expect(html).toContain("width:40%");
+  });
+
   it("görsel yüksekliğini sayfa genişliğine göre tahmin eder", () => {
     const height = estimateBlockHeight(
       {

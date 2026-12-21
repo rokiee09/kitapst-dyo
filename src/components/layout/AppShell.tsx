@@ -16,6 +16,7 @@ import { SettingsView } from "@/features/settings/SettingsView";
 import { TemplatesView } from "@/features/templates/TemplatesView";
 import { MediaView } from "@/features/media/MediaView";
 import { BookSettingsDialog } from "@/features/books/BookSettingsDialog";
+import { NewChapterDialog } from "@/features/chapters/NewChapterDialog";
 import { useEditorStore } from "@/stores/editorStore";
 import {
   COMPACT_DOCK_BREAKPOINT,
@@ -169,6 +170,7 @@ export function AppShell() {
       <SelectionBubble />
       <SideDrawer />
       <BookSettingsDialog />
+      <NewChapterDialog />
     </div>
   );
 }

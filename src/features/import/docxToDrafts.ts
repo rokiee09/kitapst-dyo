@@ -3,6 +3,7 @@ import { htmlToDraftBlocks, type DraftBlock } from "@/features/import/htmlToDraf
 import { readDocxMeta, type DocxImageMeta, type DocxMeta, type DocxTableMeta } from "@/features/import/docxMeta";
 import { readWordLayout } from "@/features/import/wordLayout";
 import { paginateDrafts } from "@/features/import/paginateDrafts";
+import { clampWrapWidth } from "@/features/blocks/freeBounds";
 import { defaultMediaStyle } from "@/features/blocks/mediaLayout";
 import { pagePixels, resolvePageSpec, type PageBookFields } from "@/page/pageSpec";
 import type { BlockStyle } from "@/types/domain";
@@ -88,21 +89,16 @@ function enrichImages(drafts: DraftBlock[], images: DocxImageMeta[], contentWidt
     if (info.inline || info.wrap === "inline") {
       style = { ...style, placement: "inline" };
     } else if (info.wrap === "square" || info.wrap === "tight" || info.wrap === "through") {
-      style = { ...defaultMediaStyle("wrapRight"), ...style, placement: "wrapRight" };
-    } else if (info.wrap === "behind") {
       style = {
-        ...defaultMediaStyle("freeBehind"),
+        ...defaultMediaStyle("wrapRight"),
         ...style,
-        placement: "freeBehind",
-        width: widthPct,
+        placement: "wrapRight",
+        width: clampWrapWidth(widthPct),
       };
     } else {
-      style = {
-        ...defaultMediaStyle("freeFront"),
-        ...style,
-        placement: "freeFront",
-        width: widthPct,
-      };
+      // Word'deki yüzen görselin sayfa konumu aktarılmaz; görsel belge sırasındaki yerinde,
+      // yazı alanının içinde satır olarak durur. Kullanıcı sonra sürükleyip serbest bırakabilir.
+      style = { ...style, placement: "inline" };
     }
     return { ...draft, data, style };
   });

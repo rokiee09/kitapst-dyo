@@ -14,7 +14,7 @@ import {
   type FitResult,
   type FitWarning,
 } from "@/features/blocks/pageFit";
-import { freeBlocksOnPage, isFree } from "@/features/blocks/blockStyle";
+import { freeBlocksOnPage, isFree, pageCountWithFree } from "@/features/blocks/blockStyle";
 import { blockService } from "@/services";
 import { useEditorStore } from "@/stores/editorStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
@@ -164,7 +164,11 @@ export function BookPreview({
       const fit = fits[entry.chapter.id];
       const fitIds = new Set(fit?.pages.flat() ?? []);
       const ready = Boolean(fit) && flow.length > 0 && flow.every((block) => fitIds.has(block.id)) && fitIds.size === flow.length;
-      const idPages = ready && fit ? fit.pages : splitByPageBreak(flow).map((pageBlocks) => pageBlocks.map((block) => block.id));
+      const flowPages = ready && fit ? fit.pages : splitByPageBreak(flow).map((pageBlocks) => pageBlocks.map((block) => block.id));
+      const idPages = Array.from(
+        { length: pageCountWithFree(flowPages.length, free) },
+        (_, index) => flowPages[index] ?? [],
+      );
       idPages.forEach((ids, index) => {
         const pageFlow = ids.flatMap((id) => {
           const block = byId.get(id);
@@ -340,7 +344,7 @@ function ChapterPage({
   const free = blocks.filter((block) => isFree(block.style));
   const warningById = new Map(warnings.map((warning) => [warning.id, warning.action]));
   return (
-    <div className="relative">
+    <div>
       <div data-chapter-flow={chapter.id}>
       {first ? (
         <h1 data-page-header="" className="mb-6 text-2xl font-semibold">

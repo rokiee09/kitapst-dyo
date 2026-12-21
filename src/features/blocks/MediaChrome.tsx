@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { AlignCenter, AlignLeft, AlignRight, Trash2 } from "lucide-react";
+import { isFree } from "@/features/blocks/blockStyle";
+import { liftBlockInPlace } from "@/features/blocks/freeDrag";
 import {
   MEDIA_LAYOUT_OPTIONS,
   applyLayoutMode,
@@ -29,6 +31,13 @@ export function MediaChrome({
   const book = useWorkspaceStore((state) => state.book);
 
   function setMode(next: MediaLayoutMode) {
+    if (
+      (next === "freeFront" || next === "freeBehind") &&
+      !isFree(block.style) &&
+      liftBlockInPlace(block.id, next)
+    ) {
+      return;
+    }
     const blocks = useEditorStore.getState().blocks;
     const style = applyLayoutMode(block.style, next, blocks, block.id, book);
     useEditorStore.getState().updateBlockLocal(block.id, { style });

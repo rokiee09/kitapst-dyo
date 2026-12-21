@@ -7,6 +7,25 @@ import type { BlockStyle, BlockType, ContentBlock, SaveStatus } from "@/types/do
 
 const AUTOSAVE_MS = 800;
 
+/** Eklenince imlecin içine girdiği yazı blokları. */
+const TEXT_BLOCK_TYPES = new Set<BlockType>([
+  "paragraph",
+  "heading",
+  "quote",
+  "orderedList",
+  "unorderedList",
+  "infoBox",
+  "warningBox",
+]);
+
+/** Araya giren blok, aynı ve sonraki sıradaki blokları bir kaydırır (sunucudaki sırayla aynı). */
+function insertByOrder(blocks: ContentBlock[], created: ContentBlock): ContentBlock[] {
+  const shifted = blocks
+    .filter((block) => block.id !== created.id)
+    .map((block) => (block.order >= created.order ? { ...block, order: block.order + 1 } : block));
+  return [...shifted, created].sort((a, b) => a.order - b.order);
+}
+
 interface EditorState {
   blocks: ContentBlock[];
   selectedBlockId: string | null;
@@ -15,6 +34,9 @@ interface EditorState {
   activeEditor: Editor | null;
   pendingTimers: Record<string, number>;
   locateQuery: { blockId: string; query: string; token: number } | null;
+  /** Yeni eklenen ve imleci bekleyen yazı bloğu. */
+  focusBlockId: string | null;
+  clearFocusRequest: (id: string) => void;
   setBlocks: (blocks: ContentBlock[]) => void;
   selectBlock: (id: string | null) => void;
   setActiveEditor: (editor: Editor | null) => void;
@@ -43,11 +65,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   activeEditor: null,
   pendingTimers: {},
   locateQuery: null,
+  focusBlockId: null,
+
+  clearFocusRequest: (id) => {
+    if (get().focusBlockId === id) set({ focusBlockId: null });
+  },
 
   setBlocks: (blocks) =>
     set({
       blocks,
       selectedBlockId: blocks[0]?.id ?? null,
+      focusBlockId: null,
       saveStatus: "saved",
     }),
 
@@ -81,10 +109,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         data,
         style,
       });
-      const unique = Array.from(
-        new Map([...get().blocks, created].map((block) => [block.id, block])).values(),
-      ).sort((a, b) => a.order - b.order);
-      set({ blocks: unique, selectedBlockId: created.id, saveStatus: "saved" });
+      set({
+        blocks: insertByOrder(get().blocks, created),
+        selectedBlockId: created.id,
+        focusBlockId: data === undefined && TEXT_BLOCK_TYPES.has(created.type) ? created.id : null,
+        saveStatus: "saved",
+      });
       void useWorkspaceStore.getState().refreshStats();
       void useWorkspaceStore.getState().pushDriveSync();
     } catch (error) {
@@ -152,10 +182,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     try {
       await get().flushSave(id);
       await blockService.remove(id);
-      const blocks = get().blocks.filter((block) => block.id !== id);
+      const before = get().blocks;
+      const index = before.findIndex((block) => block.id === id);
+      const blocks = before.filter((block) => block.id !== id);
+      const neighbor = blocks[Math.max(0, index - 1)] ?? blocks[0];
       set({
         blocks,
-        selectedBlockId: blocks[0]?.id ?? null,
+        selectedBlockId: get().selectedBlockId === id ? (neighbor?.id ?? null) : get().selectedBlockId,
       });
       void useWorkspaceStore.getState().refreshStats();
       void useWorkspaceStore.getState().pushDriveSync();
@@ -168,8 +201,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     try {
       await get().flushSave(id);
       const copy = await blockService.duplicate(id);
-      const blocks = [...get().blocks, copy].sort((a, b) => a.order - b.order);
-      set({ blocks, selectedBlockId: copy.id });
+      set({ blocks: insertByOrder(get().blocks, copy), selectedBlockId: copy.id });
       void useWorkspaceStore.getState().pushDriveSync();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Blok kopyalanamadı.");

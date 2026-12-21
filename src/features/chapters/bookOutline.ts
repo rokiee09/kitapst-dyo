@@ -1,5 +1,8 @@
+import { toast } from "sonner";
 import { mergeBookExtras, type BookExtras } from "@/book/textStyles";
 import { blockService, chapterService, projectService } from "@/services";
+import { useEditorStore } from "@/stores/editorStore";
+import { useUiStore } from "@/stores/uiStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import {
   firstBodyChapter,
@@ -14,6 +17,8 @@ export const FRONT_MATTER_PAGES = [
   { title: "İçindekiler", label: "İçerik", templateId: "builtin-icindekiler" },
   { title: "Giriş", label: "Giriş", templateId: "builtin-giris" },
 ] as const;
+
+export type FrontMatterTitle = (typeof FRONT_MATTER_PAGES)[number]["title"];
 
 function matchesFrontPage(title: string, pageTitle: string) {
   if (pageTitle === "İçindekiler") return isContentsTitle(title);
@@ -128,14 +133,24 @@ export async function addRootFrontMatter(pageTitle: (typeof FRONT_MATTER_PAGES)[
   return created;
 }
 
-export async function attachFrontMatterToChapter(chapterId: string) {
+/**
+ * Seçilen kitap başı sayfalarını bölümün altına ekler.
+ * copyFromSources açıksa içerik mevcut önsöz/içerik/giriş sayfalarından kopyalanır;
+ * kapalıysa sayfa kendi hazır şablonuyla açılır.
+ */
+export async function attachFrontMatterToChapter(
+  chapterId: string,
+  titles: readonly FrontMatterTitle[] = FRONT_MATTER_PAGES.map((page) => page.title),
+  options: { copyFromSources?: boolean } = {},
+) {
   const book = useWorkspaceStore.getState().book;
   if (!book) return;
-  let chapters = useWorkspaceStore.getState().chapters;
-  const sources = frontMatterSources(chapters);
+  const copyFromSources = options.copyFromSources ?? true;
+  const sources = copyFromSources ? frontMatterSources(useWorkspaceStore.getState().chapters) : [];
+  let known = (await projectService.getWorkspace()).chapters;
   for (const page of FRONT_MATTER_PAGES) {
-    chapters = useWorkspaceStore.getState().chapters;
-    const exists = chapters.some(
+    if (!titles.includes(page.title)) continue;
+    const exists = known.some(
       (chapter) => chapter.parentId === chapterId && matchesFrontPage(chapter.title, page.title),
     );
     if (exists) continue;
@@ -145,12 +160,46 @@ export async function attachFrontMatterToChapter(chapterId: string) {
       title: page.title,
       templateId: page.templateId,
     });
+    known = [...known, created];
     const source = sources.find((chapter) => matchesFrontPage(chapter.title, page.title));
     if (source && source.id !== created.id) {
       await copyBlocks(source.id, created.id);
     }
   }
   await refreshChapters();
+}
+
+/** Gövde bölümü oluşturur, seçilen kitap başı sayfalarını altına ekler ve bölümü açar. */
+export async function createBodyChapter(options: { title?: string; frontMatter?: readonly FrontMatterTitle[] } = {}) {
+  const store = useWorkspaceStore.getState();
+  const chapter = await store.createChapter(null, { title: options.title });
+  if (!chapter) return null;
+  if (options.frontMatter && options.frontMatter.length > 0) {
+    await attachFrontMatterToChapter(chapter.id, options.frontMatter, { copyFromSources: false });
+    void useWorkspaceStore.getState().refreshStats();
+  }
+  const blocks = await useWorkspaceStore.getState().selectChapter(chapter.id);
+  useEditorStore.getState().setBlocks(blocks);
+  useUiStore.getState().setView("book");
+  return chapter;
+}
+
+/**
+ * "Bölüm ekle" akışı. Kitabın ilk bölümünde önsöz, içerik ve giriş kendiliğinden oluşur
+ * (kitap başında zaten olanlar tekrarlanmaz). Sonraki bölümlerde hangilerinin ekleneceği sorulur.
+ */
+export async function requestNewChapter() {
+  const chapters = useWorkspaceStore.getState().chapters;
+  if (firstBodyChapter(chapters)) {
+    useUiStore.getState().openNewChapter();
+    return;
+  }
+  const missing = missingRootFrontMatter(chapters);
+  const chapter = await createBodyChapter({ frontMatter: missing.map((page) => page.title) });
+  if (chapter && missing.length > 0) {
+    const labels = missing.map((page) => page.label).join(", ");
+    toast.success(`İlk bölüm oluşturuldu; altına ${labels} eklendi.`);
+  }
 }
 
 export async function shareFrontMatterWithChapter(chapterId: string) {
@@ -180,15 +229,7 @@ export async function unshareFrontMatterWithChapter(chapterId: string) {
   });
 }
 
-export async function setAutoFrontMatterOnFirstChapter(enabled: boolean) {
-  await saveBookExtras({ autoFrontMatterOnFirstChapter: enabled });
-  if (!enabled) return;
-  const snapshot = await projectService.getWorkspace();
-  useWorkspaceStore.setState({ chapters: snapshot.chapters, book: snapshot.book });
-  const first = firstBodyChapter(snapshot.chapters);
-  if (first) await attachFrontMatterToChapter(first.id);
-}
-
+/** Kitap başı sayfalarını öne alır. Sayfa eklemez; yalnızca sırayı düzeltir. */
 export async function ensureBookOutline() {
   const store = useWorkspaceStore.getState();
   const book = store.book;
@@ -209,14 +250,6 @@ export async function ensureBookOutline() {
     await useWorkspaceStore.getState().reorderChapters(null, ordered);
   } else {
     useWorkspaceStore.setState({ chapters: snapshot.chapters });
-  }
-
-  const extras = bookExtras(useWorkspaceStore.getState().book);
-  if (extras.autoFrontMatterOnFirstChapter) {
-    const first = firstBodyChapter(useWorkspaceStore.getState().chapters);
-    if (first && !chapterHasFrontMatter(useWorkspaceStore.getState().chapters, first.id)) {
-      await attachFrontMatterToChapter(first.id);
-    }
   }
 
   if (keepId && useWorkspaceStore.getState().chapters.some((chapter) => chapter.id === keepId)) {

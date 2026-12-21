@@ -1,5 +1,6 @@
 import type { BlockStyle, ContentBlock } from "@/types/domain";
-import { MM_TO_PX, pagePixels, resolvePageSpec, type PageBookFields } from "@/page/pageSpec";
+import { boundsSpan, clampFreeBox, freeBounds, type FreeBounds } from "@/features/blocks/freeBounds";
+import { resolvePageSpec, type PageBookFields } from "@/page/pageSpec";
 
 /** Word benzeri yerleşim: satır içi, metni sar, serbest (önde/arkada). */
 export type MediaLayoutMode = "inline" | "wrapLeft" | "wrapRight" | "freeFront" | "freeBehind";
@@ -50,24 +51,18 @@ export function findAnchorBlockId(blocks: ContentBlock[], mediaId: string): stri
   return null;
 }
 
-export function contentRectPx(book: PageBookFields | null | undefined) {
-  return pagePixels(resolvePageSpec(book));
-}
-
-/** İçerik alanına göre % → mm */
+/** Sayfa yüzdesi → mm (sayfanın sol üst köşesinden). */
 export function percentToMm(
   xPercent: number,
   yPercent: number,
   widthPercent: number,
   book: PageBookFields | null | undefined,
 ) {
-  const px = contentRectPx(book);
-  const contentWidthMm = px.contentWidth / MM_TO_PX;
-  const contentHeightMm = px.contentHeight / MM_TO_PX;
+  const spec = resolvePageSpec(book);
   return {
-    xMm: (xPercent / 100) * contentWidthMm,
-    yMm: (yPercent / 100) * contentHeightMm,
-    widthMm: (widthPercent / 100) * contentWidthMm,
+    xMm: round((xPercent / 100) * spec.widthMm),
+    yMm: round((yPercent / 100) * spec.heightMm),
+    widthMm: round((widthPercent / 100) * spec.widthMm),
   };
 }
 
@@ -77,13 +72,11 @@ export function mmToPercent(
   widthMm: number,
   book: PageBookFields | null | undefined,
 ) {
-  const px = contentRectPx(book);
-  const contentWidthMm = px.contentWidth / MM_TO_PX;
-  const contentHeightMm = px.contentHeight / MM_TO_PX;
+  const spec = resolvePageSpec(book);
   return {
-    x: contentWidthMm > 0 ? (xMm / contentWidthMm) * 100 : 0,
-    y: contentHeightMm > 0 ? (yMm / contentHeightMm) * 100 : 0,
-    width: contentWidthMm > 0 ? (widthMm / contentWidthMm) * 100 : 36,
+    x: (xMm / spec.widthMm) * 100,
+    y: (yMm / spec.heightMm) * 100,
+    width: (widthMm / spec.widthMm) * 100,
   };
 }
 
@@ -105,6 +98,7 @@ export function applyLayoutMode(
       yMm: undefined,
       widthMm: undefined,
       heightMm: undefined,
+      pageIndex: undefined,
       anchorBlockId: undefined,
     };
   }
@@ -119,65 +113,43 @@ export function applyLayoutMode(
       yMm: undefined,
       widthMm: undefined,
       heightMm: undefined,
+      pageIndex: undefined,
       anchorBlockId: undefined,
     };
   }
-  const x = style.x ?? 58;
-  const y = style.y ?? 8;
-  const width = style.width ?? 36;
-  const mm = percentToMm(x, y, width, book);
+  const bounds = freeBounds(book);
+  const fallback = defaultMediaStyle(mode, bounds);
+  const box = clampFreeBox(
+    {
+      x: style.x ?? fallback.x ?? bounds.minX,
+      y: style.y ?? fallback.y ?? bounds.minY,
+      width: style.width ?? fallback.width ?? 40,
+    },
+    bounds,
+  );
+  const mm = percentToMm(box.x, box.y, box.width, book);
   return {
     ...style,
     placement: mode,
-    x,
-    y,
-    width,
-    xMm: style.xMm ?? mm.xMm,
-    yMm: style.yMm ?? mm.yMm,
-    widthMm: style.widthMm ?? mm.widthMm,
+    ...box,
+    ...mm,
     heightMm: style.heightMm,
     anchorBlockId: style.anchorBlockId ?? findAnchorBlockId(blocks, mediaId),
   };
 }
 
-export function snapGuides(
-  x: number,
-  y: number,
-  width: number,
-): { x: number; y: number; guides: { v?: number; h?: number } } {
-  const centers = [0, 25, 50, 75, 100 - width];
-  const mids = [0, 25, 50, 75, 92];
-  let nextX = x;
-  let nextY = y;
-  let v: number | undefined;
-  let h: number | undefined;
-  for (const point of centers) {
-    if (Math.abs(x - point) < 1.8) {
-      nextX = point;
-      v = point === 50 - width / 2 || Math.abs(point + width / 2 - 50) < 0.01 ? 50 : point;
-    }
-    if (Math.abs(x + width / 2 - 50) < 1.8) {
-      nextX = 50 - width / 2;
-      v = 50;
-    }
-  }
-  for (const point of mids) {
-    if (Math.abs(y - point) < 1.8) {
-      nextY = point;
-      h = point;
-    }
-  }
-  return { x: nextX, y: nextY, guides: { v, h } };
-}
-
-export function defaultMediaStyle(mode: MediaLayoutMode = "inline"): BlockStyle {
+export function defaultMediaStyle(mode: MediaLayoutMode = "inline", bounds?: FreeBounds): BlockStyle {
   if (mode === "inline") return { placement: "inline" };
   if (mode === "wrapLeft") return { placement: "wrapLeft" };
   if (mode === "wrapRight") return { placement: "wrapRight" };
+  const area = bounds ?? freeBounds(null);
+  const width = Math.min(40, boundsSpan(area));
   return {
     placement: mode,
-    x: 58,
-    y: 8,
-    width: 36,
+    ...clampFreeBox({ x: area.maxX - width, y: area.minY, width }, area),
   };
+}
+
+function round(value: number): number {
+  return Math.round(value * 100) / 100;
 }

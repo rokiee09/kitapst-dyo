@@ -25,6 +25,8 @@ import {
   effectiveHeadingSize,
   parseHeadingSize,
 } from "@/features/blocks/blockStyle";
+import { editorForBlock } from "@/features/blocks/editorRegistry";
+import { applyHeadingSize, canBeHeading } from "@/features/blocks/headingSize";
 import { InsertBlockButton } from "@/features/blocks/InsertBlockButton";
 import { SpecialCharsButton } from "@/features/editor/SpecialCharsButton";
 import {
@@ -38,7 +40,6 @@ import {
 import { useEditorStore } from "@/stores/editorStore";
 import { useUiStore } from "@/stores/uiStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { emptyDoc } from "@/utils/tiptap";
 import { PageNumberControls } from "@/features/editor/PageNumberControls";
 import { Button } from "@/components/ui/button";
 
@@ -54,37 +55,10 @@ export function FormattingToolbar() {
   const book = useWorkspaceStore((state) => state.book);
   const updateBook = useWorkspaceStore((state) => state.updateBook);
 
-  function applyHeadingSize(level: 1 | 2 | 3 | undefined) {
-    if (!selected) return;
-    const data = { ...((selected.data as Record<string, unknown> | null) ?? {}) };
-    if (level) data.level = level;
-    else delete data.level;
-    data.content = editor?.getJSON() ?? emptyDoc();
-    useEditorStore.getState().updateBlockLocal(selected.id, {
-      data,
-      style: { ...selected.style, headingSize: level },
-    });
-    if (level) {
-      const blocks = useEditorStore.getState().blocks.map((block) =>
-        block.id === selected.id
-          ? {
-              ...block,
-              type: "heading" as const,
-              data,
-              style: { ...block.style, headingSize: level, listMarker: undefined },
-            }
-          : block,
-      );
-      useEditorStore.setState({ blocks });
-      editor?.chain().focus().liftListItem("listItem").setHeading({ level }).run();
-    } else {
-      editor?.chain().focus().setParagraph().run();
-    }
-    void useEditorStore.getState().flushSave(selected.id);
-  }
+  const headingAllowed = canBeHeading(selected);
 
   function applyPageAlign(align: "left" | "center" | "right" | "justify") {
-    editor?.chain().focus().setTextAlign(align).run();
+    (editorForBlock(selected?.id) ?? editor)?.chain().focus().setTextAlign(align).run();
     if (!selected) return;
     useEditorStore.getState().updateBlockLocal(selected.id, {
       style: { ...selected.style, align },
@@ -100,9 +74,12 @@ export function FormattingToolbar() {
       <span className="mx-1 h-4 w-px bg-[#1c314c]" />
       <select
         className="h-8 rounded-md border border-[#1c314c] bg-[#102038] px-2 text-xs text-white"
-        title="Başlık boyutu"
+        title={headingAllowed ? "Başlık boyutu" : "Başlık boyutu metin bloklarında kullanılır"}
+        disabled={!headingAllowed}
         value={headingValue}
-        onChange={(event) => applyHeadingSize(parseHeadingSize(event.target.value))}
+        onChange={(event) => {
+          if (selected) applyHeadingSize(selected.id, parseHeadingSize(event.target.value));
+        }}
       >
         {HEADING_SIZE_OPTIONS.map((item) => (
           <option key={item.value || "default"} value={item.value}>

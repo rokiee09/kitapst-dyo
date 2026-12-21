@@ -1,4 +1,11 @@
 import type { CSSProperties } from "react";
+import {
+  boundsSpan,
+  clampFreeBox,
+  clampWrapWidth,
+  readFreeBox,
+  type FreeBounds,
+} from "@/features/blocks/freeBounds";
 import type { BlockStyle, BlockType } from "@/types/domain";
 
 export const LIST_STYLE_KEYWORDS = new Set([
@@ -115,46 +122,34 @@ export function freeBlocksOnPage<T extends { style: BlockStyle }>(blocks: T[], p
   return blocks.filter((block) => isFree(block.style) && freePageIndex(block.style) === pageIndex);
 }
 
+/** Serbest blokların durduğu en son sayfaya kadar sayfa sayısı. */
+export function pageCountWithFree<T extends { style: BlockStyle }>(flowPages: number, blocks: T[]): number {
+  const lastFree = blocks.reduce(
+    (max, block) => (isFree(block.style) ? Math.max(max, freePageIndex(block.style)) : max),
+    -1,
+  );
+  return Math.max(1, flowPages, lastFree + 1);
+}
+
 export function isWrap(style: BlockStyle | undefined): boolean {
   return style?.placement === "wrapLeft" || style?.placement === "wrapRight";
 }
 
-export function defaultFreeStyle(type: BlockType, index: number): BlockStyle {
+/** Yeni serbest blok için yazı alanı içinde başlangıç kutusu. */
+export function defaultFreeStyle(type: BlockType, index: number, bounds: FreeBounds): BlockStyle {
+  const span = boundsSpan(bounds);
+  const step = (bounds.maxY - bounds.minY) / 10;
+  const y = bounds.minY + (index % 7) * step;
   if (type === "qr") {
-    return { placement: "freeFront", x: 82, y: 4, width: 14 };
+    const width = Math.min(18, span);
+    return { placement: "freeFront", ...clampFreeBox({ x: bounds.maxX - width, y: bounds.minY, width }, bounds) };
   }
-  const media = type === "image" || type === "video";
-  return {
-    placement: "freeFront",
-    x: media ? 58 : 6,
-    y: Math.min(78, 8 + (index % 7) * 10),
-    width: media ? 36 : 88,
-  };
-}
-
-export function snapPercent(value: number): number {
-  const points = [0, 4, 8, 16, 25, 33, 50, 67, 75, 84, 92, 96];
-  for (const point of points) {
-    if (Math.abs(value - point) < 1.6) return point;
+  if (type === "image" || type === "video") {
+    const width = Math.min(40, span);
+    return { placement: "freeFront", ...clampFreeBox({ x: bounds.maxX - width, y, width }, bounds) };
   }
-  return Math.round(value * 2) / 2;
+  return { placement: "freeFront", ...clampFreeBox({ x: bounds.minX, y, width: span }, bounds) };
 }
-
-export function clampBox(x: number, y: number, width: number) {
-  const w = Math.min(100, Math.max(8, width));
-  return {
-    x: Math.min(100 - w, Math.max(0, x)),
-    y: Math.min(92, Math.max(0, y)),
-    width: w,
-  };
-}
-
-export const BOX_PRESETS = [
-  { id: "left", label: "Sol", x: 4, width: 46, y: 10 },
-  { id: "center", label: "Orta", x: 10, width: 80, y: 10 },
-  { id: "right", label: "Sağ", x: 50, width: 46, y: 10 },
-  { id: "full", label: "Tam", x: 4, width: 92, y: 8 },
-] as const;
 
 export function blockLabel(type: BlockType): string {
   switch (type) {
@@ -171,7 +166,12 @@ export function blockLabel(type: BlockType): string {
   }
 }
 
-export function blockBoxStyle(style: BlockStyle, free: boolean, type?: BlockType): CSSProperties {
+export function blockBoxStyle(
+  style: BlockStyle,
+  free: boolean,
+  type?: BlockType,
+  bounds?: FreeBounds,
+): CSSProperties {
   const css: CSSProperties = {
     ...(type === "heading" ? {} : listMarkerCss(style.listMarker)),
   };
@@ -189,22 +189,28 @@ export function blockBoxStyle(style: BlockStyle, free: boolean, type?: BlockType
   if (style.marginRight != null) css.marginRight = `${style.marginRight}px`;
   if (style.textIndent != null) css.textIndent = `${style.textIndent}px`;
   if (free) {
+    const box = bounds
+      ? readFreeBox(style, bounds)
+      : { x: style.x ?? 6, y: style.y ?? 8, width: style.width ?? 88 };
     css.position = "absolute";
-    css.left = `${style.x ?? 6}%`;
-    css.top = `${style.y ?? 8}%`;
-    css.width = `${style.width ?? 88}%`;
+    css.left = `${box.x}%`;
+    css.top = `${box.y}%`;
+    css.width = `${box.width}%`;
+    css.boxSizing = "border-box";
     css.zIndex = style.placement === "freeBehind" ? 1 : 4;
   } else if (style.placement === "wrapLeft") {
+    const width = `${clampWrapWidth(style.width)}%`;
     css.float = "left";
     css.clear = "left";
-    css.width = "46%";
-    css.maxWidth = "46%";
+    css.width = width;
+    css.maxWidth = width;
     css.margin = "0 16px 12px 0";
   } else if (style.placement === "wrapRight") {
+    const width = `${clampWrapWidth(style.width)}%`;
     css.float = "right";
     css.clear = "right";
-    css.width = "46%";
-    css.maxWidth = "46%";
+    css.width = width;
+    css.maxWidth = width;
     css.margin = "0 0 12px 16px";
   }
   return css;

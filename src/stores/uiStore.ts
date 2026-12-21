@@ -24,6 +24,7 @@ interface UiState {
   paperDark: boolean;
   rightTab: "properties" | "design" | "proofread";
   bookSettingsOpen: boolean;
+  newChapterOpen: boolean;
   drawer: "notes" | "stats" | null;
   setView: (view: AppView) => void;
   toggleLeft: () => void;
@@ -43,6 +44,8 @@ interface UiState {
   openProofread: () => void;
   openBookSettings: () => void;
   closeBookSettings: () => void;
+  openNewChapter: () => void;
+  closeNewChapter: () => void;
   openDrawer: (drawer: "notes" | "stats") => void;
   closeDrawer: () => void;
 }
@@ -63,6 +66,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   paperDark: false,
   rightTab: "properties",
   bookSettingsOpen: false,
+  newChapterOpen: false,
   drawer: null,
   setView: (view) => set({ view, previewing: view === "book" || view === "chapters" ? get().previewing : false, drawer: null }),
   toggleLeft: () => set({ leftCollapsed: !get().leftCollapsed }),
@@ -99,6 +103,8 @@ export const useUiStore = create<UiState>((set, get) => ({
     }),
   openBookSettings: () => set({ bookSettingsOpen: true }),
   closeBookSettings: () => set({ bookSettingsOpen: false }),
+  openNewChapter: () => set({ newChapterOpen: true }),
+  closeNewChapter: () => set({ newChapterOpen: false }),
   openDrawer: (drawer) => set({ drawer }),
   closeDrawer: () => set({ drawer: null }),
   toggleChapterCollapsed: (id) => {

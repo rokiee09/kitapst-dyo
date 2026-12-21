@@ -22,8 +22,8 @@ import {
   textExcerpt,
   type FitResult,
 } from "@/features/blocks/pageFit";
-import { PageStructurePicker } from "@/features/templates/PageStructurePicker";
-import { freeBlocksOnPage, isFree } from "@/features/blocks/blockStyle";
+import { EmptyPageStart } from "@/features/blocks/EmptyPageStart";
+import { freeBlocksOnPage, isFree, pageCountWithFree } from "@/features/blocks/blockStyle";
 import { handlePageDrop, handlePagePaste } from "@/features/blocks/pageMediaInput";
 import { useEditorStore } from "@/stores/editorStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
@@ -164,7 +164,11 @@ export function BlockCanvas({
     flowBlocks.length > 0 &&
     flowBlocks.every((block) => fitIds.has(block.id)) &&
     fitIds.size === flowBlocks.length;
-  const pageIds = fitReady && fit ? fit.pages : [flowBlocks.map((block) => block.id)];
+  const flowPageIds = fitReady && fit ? fit.pages : [flowBlocks.map((block) => block.id)];
+  const pageIds = Array.from(
+    { length: pageCountWithFree(flowPageIds.length, freeBlocks) },
+    (_, index) => flowPageIds[index] ?? [],
+  );
   const warnings = fitReady && fit ? fit.warnings : [];
   const warningById = new Map(warnings.map((warning) => [warning.id, warning.action]));
   const flowById = new Map(flowBlocks.map((block) => [block.id, block]));
@@ -216,7 +220,7 @@ export function BlockCanvas({
                     ) : null}
                   </header>
                 ) : null}
-                {index === 0 && blocks.length === 0 && editable ? <PageStructurePicker /> : null}
+                {index === 0 && blocks.length === 0 && editable ? <EmptyPageStart /> : null}
                 {index === 0 && blocks.length === 0 && previewing ? (
                   <p className="text-sm text-[#5b6578]">Bu bölümde henüz içerik yok.</p>
                 ) : null}
@@ -231,7 +235,7 @@ export function BlockCanvas({
             if (!useSheet) {
               return (
                 <article
-                  key={`${index}-${ids[0] ?? "empty"}`}
+                  key={index}
                   className={cn(
                     "book-page relative w-full shadow-[0_18px_50px_rgba(0,0,0,0.35)]",
                     dark ? "book-page-dark" : "bg-white",
@@ -246,7 +250,7 @@ export function BlockCanvas({
             }
             return (
               <BookSheet
-                key={`${index}-${ids[0] ?? "empty"}`}
+                key={index}
                 book={book}
                 dark={dark}
                 clip={false}

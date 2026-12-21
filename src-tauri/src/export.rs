@@ -1144,7 +1144,7 @@ fn render_block_html(
                         };
                         fs::write(dir.join("images").join(&dest_name), &bytes)?;
                         let alt = block.data.get("alt").and_then(|v| v.as_str()).unwrap_or("");
-                        let figure = image_figure_open(&block.data);
+                        let figure = image_figure_open(block);
                         format!(
                             r#"{figure}<img src="images/{}" alt="{}" style="width:100%;height:auto"/>{}</figure>"#,
                             dest_name,
@@ -1154,7 +1154,7 @@ fn render_block_html(
                     } else {
                         images.push((filename.clone(), bytes, media.to_string()));
                         let alt = block.data.get("alt").and_then(|v| v.as_str()).unwrap_or("");
-                        let figure = image_figure_open(&block.data);
+                        let figure = image_figure_open(block);
                         format!(
                             r#"{figure}<img src="images/{filename}" alt="{}" style="width:100%;height:auto"/>{}</figure>"#,
                             escape_html(alt),
@@ -1296,7 +1296,10 @@ fn wrap_block_style(block: &ContentBlock, inner: String) -> String {
         let width = style
             .get("width")
             .and_then(|value| value.as_f64())
-            .unwrap_or(88.0);
+            .unwrap_or(88.0)
+            .clamp(1.0, 100.0);
+        let x = x.clamp(0.0, 100.0 - width);
+        let y = y.clamp(0.0, 100.0);
         let z = if placement == "freeBehind" { 1 } else { 4 };
         css.push_str(&format!(
             "position:absolute;left:{x}%;top:{y}%;width:{width}%;box-sizing:border-box;z-index:{z};"
@@ -1306,10 +1309,19 @@ fn wrap_block_style(block: &ContentBlock, inner: String) -> String {
             escape_html(&block.block_type)
         );
     }
+    let wrap_width = style
+        .get("width")
+        .and_then(|value| value.as_f64())
+        .unwrap_or(46.0)
+        .clamp(15.0, 70.0);
     if placement == "wrapLeft" {
-        css.push_str("float:left;clear:left;width:46%;max-width:46%;margin:0 16px 12px 0;");
+        css.push_str(&format!(
+            "float:left;clear:left;width:{wrap_width}%;max-width:{wrap_width}%;margin:0 16px 12px 0;"
+        ));
     } else if placement == "wrapRight" {
-        css.push_str("float:right;clear:right;width:46%;max-width:46%;margin:0 0 12px 16px;");
+        css.push_str(&format!(
+            "float:right;clear:right;width:{wrap_width}%;max-width:{wrap_width}%;margin:0 0 12px 16px;"
+        ));
     }
     if block.block_type == "qr" {
         css.push_str("float:right;clear:right;width:180px;max-width:42%;margin:0 0 16px 16px;");
@@ -1545,12 +1557,21 @@ fn is_http_url(value: &str) -> bool {
         && !lower.starts_with("file:")
 }
 
-fn image_figure_open(data: &serde_json::Value) -> String {
-    let width = data
-        .get("width")
-        .and_then(|value| value.as_f64())
-        .unwrap_or(100.0)
-        .clamp(8.0, 100.0);
+fn image_figure_open(block: &ContentBlock) -> String {
+    let data = &block.data;
+    // Serbest ve metni saran görselde genişliği dış kutu belirler; figür kutuyu doldurur.
+    let boxed = matches!(
+        block.style.get("placement").and_then(|value| value.as_str()),
+        Some("free" | "freeFront" | "freeBehind" | "wrapLeft" | "wrapRight")
+    );
+    let width = if boxed {
+        100.0
+    } else {
+        data.get("width")
+            .and_then(|value| value.as_f64())
+            .unwrap_or(100.0)
+            .clamp(8.0, 100.0)
+    };
     let align = data.get("align").and_then(|value| value.as_str()).unwrap_or("center");
     let margin = match align {
         "left" => "margin-left:0;margin-right:auto;",

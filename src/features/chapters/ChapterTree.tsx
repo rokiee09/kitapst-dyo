@@ -34,10 +34,9 @@ import {
   addPageUnderChapter,
   addRootFrontMatter,
   chapterHasFrontMatter,
-  ensureBookOutline,
   frontMatterSources,
   missingRootFrontMatter,
-  setAutoFrontMatterOnFirstChapter,
+  requestNewChapter,
   shareFrontMatterWithChapter,
   unshareFrontMatterWithChapter,
 } from "@/features/chapters/bookOutline";
@@ -63,16 +62,7 @@ export function ChapterTree() {
         <button
           type="button"
           className="inline-flex h-7 items-center gap-1 rounded-md bg-blue-600 px-2 text-[11px] text-white hover:bg-blue-500"
-          onClick={() => {
-            void (async () => {
-              await ensureBookOutline();
-              const chapter = await useWorkspaceStore.getState().createChapter(null);
-              if (!chapter) return;
-              const blocks = await useWorkspaceStore.getState().selectChapter(chapter.id);
-              useEditorStore.getState().setBlocks(blocks);
-              useUiStore.getState().setView("book");
-            })();
-          }}
+          onClick={() => void requestNewChapter()}
         >
           <Plus size={12} />
           Bölüm ekle
@@ -118,17 +108,6 @@ export function ChapterTree() {
             ))}
           </div>
         ) : null}
-        <label className="mt-2 flex items-start gap-1.5 text-[10px] leading-snug text-[#8aa0b8]">
-          <input
-            type="checkbox"
-            className="mt-0.5 accent-blue-600"
-            checked={extras.autoFrontMatterOnFirstChapter}
-            onChange={(event) => {
-              void setAutoFrontMatterOnFirstChapter(event.target.checked);
-            }}
-          />
-          İlk bölüme otomatik ekle
-        </label>
       </div>
       <div className="app-scroll flex-1 overflow-auto px-1 pb-3">
         {tree.length === 0 ? (

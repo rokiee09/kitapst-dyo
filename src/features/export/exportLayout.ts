@@ -1,7 +1,8 @@
 import JSZip from "jszip";
 import { mergeBookExtras, textStylesToCss, toRoman } from "@/book/textStyles";
 import { readImageData } from "@/features/blocks/blockData";
-import { effectiveHeadingSize, freeBlocksOnPage, freePageIndex, isFree } from "@/features/blocks/blockStyle";
+import { effectiveHeadingSize, freeBlocksOnPage, freePageIndex, isFree, isWrap } from "@/features/blocks/blockStyle";
+import { clampWrapWidth, freeBounds, readFreeBox, type FreeBounds } from "@/features/blocks/freeBounds";
 import {
   blockKindLabel,
   fitBlocksToPages,
@@ -166,6 +167,7 @@ export function measureChapterHeights(root: ParentNode): Map<string, number> {
 export function buildPagedHtml(source: ExportSource, mode: "html" | "pdf" = "pdf"): string {
   const chapters = orderedExportChapters(source.chapters);
   const spec = resolvePageSpec(source.book);
+  const bounds = freeBounds(source.book);
   const extras = mergeBookExtras(parseExtras(source.book.bookExtrasJson));
   const pagesByChapter = new Map<string, ContentBlock[][]>();
   for (const chapter of chapters) {
@@ -183,7 +185,7 @@ export function buildPagedHtml(source: ExportSource, mode: "html" | "pdf" = "pdf
       const content =
         isContentsTitle(chapter.title) && sliceIndex === 0
           ? renderToc(chapters, starts)
-          : page.map((block) => renderBlock(block, source.assets, mode === "pdf" ? "pdf" : "html")).join("");
+          : page.map((block) => renderBlock(block, source.assets, mode === "pdf" ? "pdf" : "html", undefined, bounds)).join("");
       body.push(
         `<section class="${sheetClass}"${idAttr}>${content}${pageNumberHtml(source.book, mark)}</section>`,
       );
@@ -333,7 +335,9 @@ function renderBlock(
   assets: Record<string, string>,
   mode: "html" | "pdf" | "epub",
   packedImages?: Map<string, string>,
+  bounds?: FreeBounds,
 ): string {
+  const wrap = (inner: string) => wrapBlock(block, inner, bounds);
   if (mode === "pdf" && block.data && typeof block.data === "object" && (block.data as { showInPdf?: boolean }).showInPdf === false) {
     return "";
   }
@@ -341,19 +345,19 @@ function renderBlock(
     return "";
   }
   if (block.type === "pageBreak") return `<div class="page-break"></div>`;
-  if (block.type === "divider") return wrapBlock(block, "<hr/>");
+  if (block.type === "divider") return wrap("<hr/>");
   if (block.type === "image") {
     const data = readImageData(block.data);
     const src = data.relativePath
       ? packedImages?.get(data.relativePath) ?? assets[data.relativePath] ?? ""
       : "";
     if (!src) return "";
-    const width = isFree(block.style) ? (block.style.width ?? data.width) : data.width;
+    const boxed = isFree(block.style) || isWrap(block.style);
+    const width = boxed ? 100 : data.width;
     const caption = data.captionVisible
       ? `<figcaption class="media-cap">${escapeHtml(data.captionCustom ? data.caption : data.caption || "Resim")}</figcaption>`
       : "";
-    return wrapBlock(
-      block,
+    return wrap(
       `<figure style="width:${width}%;margin-left:${data.align === "left" ? "0" : "auto"};margin-right:${data.align === "right" ? "0" : "auto"}"><img src="${escapeHtml(src)}" alt="${escapeHtml(data.alt)}" style="width:100%;height:auto"/>${caption}</figure>`,
     );
   }
@@ -367,26 +371,26 @@ function renderBlock(
           .join("")}</tr>`;
       })
       .join("");
-    return wrapBlock(block, `<table>${html}</table>`);
+    return wrap(`<table>${html}</table>`);
   }
   if (block.type === "code") {
     const code = typeof (block.data as { code?: unknown })?.code === "string" ? (block.data as { code: string }).code : collectPlainText(block.data);
-    return wrapBlock(block, `<pre><code>${escapeHtml(code)}</code></pre>`);
+    return wrap(`<pre><code>${escapeHtml(code)}</code></pre>`);
   }
   const inner = renderTipTap((block.data as { content?: unknown })?.content ?? block.data);
-  if (block.type === "quote") return wrapBlock(block, `<blockquote>${inner}</blockquote>`);
+  if (block.type === "quote") return wrap(`<blockquote>${inner}</blockquote>`);
   if (block.type === "infoBox") {
     const title = typeof (block.data as { title?: unknown })?.title === "string" ? (block.data as { title: string }).title : "ÖNEMLİ";
-    return wrapBlock(block, `<aside class="info"><strong>${escapeHtml(title)}</strong>${inner}</aside>`);
+    return wrap(`<aside class="info"><strong>${escapeHtml(title)}</strong>${inner}</aside>`);
   }
   if (block.type === "warningBox") {
     const title = typeof (block.data as { title?: unknown })?.title === "string" ? (block.data as { title: string }).title : "UYARI";
-    return wrapBlock(block, `<aside class="warn"><strong>${escapeHtml(title)}</strong>${inner}</aside>`);
+    return wrap(`<aside class="warn"><strong>${escapeHtml(title)}</strong>${inner}</aside>`);
   }
-  return wrapBlock(block, inner);
+  return wrap(inner);
 }
 
-function wrapBlock(block: ContentBlock, inner: string): string {
+function wrapBlock(block: ContentBlock, inner: string, bounds?: FreeBounds): string {
   if (!inner) return "";
   const style = block.style ?? {};
   const css: string[] = [];
@@ -416,18 +420,22 @@ function wrapBlock(block: ContentBlock, inner: string): string {
     .filter(Boolean)
     .join(" ");
   if (isFree(style) && block.type !== "qr") {
+    const box = bounds
+      ? readFreeBox(style, bounds)
+      : { x: style.x ?? 6, y: style.y ?? 8, width: style.width ?? 88 };
     css.push(
       `position:absolute`,
-      `left:${style.x ?? 6}%`,
-      `top:${style.y ?? 8}%`,
-      `width:${style.width ?? 88}%`,
+      `left:${box.x}%`,
+      `top:${box.y}%`,
+      `width:${box.width}%`,
       `box-sizing:border-box`,
       `z-index:${style.placement === "freeBehind" ? 1 : 4}`,
     );
     return `<div class="textbox" ${attrs} style="${css.join(";")}">${inner}</div>`;
   }
-  if (style.placement === "wrapLeft") css.push("float:left", "clear:left", "width:46%", "max-width:46%", "margin:0 16px 12px 0");
-  if (style.placement === "wrapRight") css.push("float:right", "clear:right", "width:46%", "max-width:46%", "margin:0 0 12px 16px");
+  const wrapWidth = `${clampWrapWidth(style.width)}%`;
+  if (style.placement === "wrapLeft") css.push("float:left", "clear:left", `width:${wrapWidth}`, `max-width:${wrapWidth}`, "margin:0 16px 12px 0");
+  if (style.placement === "wrapRight") css.push("float:right", "clear:right", `width:${wrapWidth}`, `max-width:${wrapWidth}`, "margin:0 0 12px 16px");
   return `<div ${attrs} style="${css.join(";")}">${inner}</div>`;
 }
 

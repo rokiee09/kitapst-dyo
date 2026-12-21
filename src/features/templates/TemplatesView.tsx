@@ -67,7 +67,7 @@ export function TemplatesView() {
         <div>
           <h1 className="text-xl font-semibold">Sayfa yapıları</h1>
           <p className="mt-1 text-sm text-[#8aa0bd]">
-            Önsöz, içerik ve giriş isteğe bağlı eklenir. İlk bölüme otomatik eklenebilir; diğer bölümlerle paylaşılabilir.
+            Önsöz, içerik ve giriş ilk bölümle birlikte oluşur. Sonraki bölümlerde “Bölüm ekle” dediğinizde hangilerinin ekleneceği sorulur.
           </p>
         </div>
         <div>

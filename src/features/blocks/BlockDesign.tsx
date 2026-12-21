@@ -2,9 +2,13 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { BOX_PRESETS, canFloat, defaultFreeStyle, isFree, LINE_SPACINGS, LIST_MARKER_OPTIONS, HEADING_SIZE_OPTIONS, PAGE_FONTS, parseHeadingSize, effectiveHeadingSize } from "@/features/blocks/blockStyle";
+import { canFloat, defaultFreeStyle, isFree, LINE_SPACINGS, LIST_MARKER_OPTIONS, HEADING_SIZE_OPTIONS, PAGE_FONTS, parseHeadingSize, effectiveHeadingSize } from "@/features/blocks/blockStyle";
+import { MIN_FREE_WIDTH, boxPresets, clampFreeBox, freeBounds, readFreeBox } from "@/features/blocks/freeBounds";
+import { liftBlockInPlace, setFreeWidth, settleFreeBlockSoon } from "@/features/blocks/freeDrag";
+import { applyHeadingSize, canBeHeading } from "@/features/blocks/headingSize";
 import { stylePresetService } from "@/services";
 import { useEditorStore } from "@/stores/editorStore";
+import { useWorkspaceStore } from "@/stores/workspaceStore";
 import type { BlockStyle, StylePreset } from "@/types/domain";
 
 export function BlockDesign() {
@@ -13,6 +17,7 @@ export function BlockDesign() {
   );
   const blockId = block?.id ?? null;
   const blockType = block?.type ?? null;
+  const book = useWorkspaceStore((state) => state.book);
   const [presets, setPresets] = useState<StylePreset[]>([]);
 
   useEffect(() => {
@@ -41,6 +46,8 @@ export function BlockDesign() {
 
   const selectedId = block.id;
   const style = block.style;
+  const bounds = freeBounds(book);
+  const freeBox = readFreeBox(style, bounds);
 
   function patchStyle(next: BlockStyle) {
     useEditorStore.getState().updateBlockLocal(selectedId, { style: next });
@@ -184,17 +191,9 @@ export function BlockDesign() {
           id="heading-size"
           className="mt-1 h-8 w-full rounded-md border border-[#1c2a44] bg-[#070b14] px-2 text-sm"
           value={String(effectiveHeadingSize(style, block.data) ?? "")}
-          onChange={(event) => {
-            const headingSize = parseHeadingSize(event.target.value);
-            const data = { ...((block.data as Record<string, unknown> | null) ?? {}) };
-            if (headingSize) data.level = headingSize;
-            else delete data.level;
-            useEditorStore.getState().updateBlockLocal(selectedId, {
-              data,
-              style: { ...style, headingSize },
-            });
-            useEditorStore.getState().scheduleSave(selectedId);
-          }}
+          disabled={!canBeHeading(block)}
+          title={canBeHeading(block) ? undefined : "Başlık boyutu metin bloklarında kullanılır"}
+          onChange={(event) => applyHeadingSize(selectedId, parseHeadingSize(event.target.value))}
         >
           {HEADING_SIZE_OPTIONS.map((item) => (
             <option key={item.value || "default"} value={item.value}>
@@ -233,48 +232,59 @@ export function BlockDesign() {
               checked={isFree(style)}
               onChange={(event) => {
                 if (event.target.checked) {
+                  if (liftBlockInPlace(selectedId)) return;
                   const index = useEditorStore.getState().blocks.findIndex((item) => item.id === selectedId);
-                  patchStyle({ ...style, ...defaultFreeStyle(block.type, Math.max(0, index)) });
+                  patchStyle({ ...style, ...defaultFreeStyle(block.type, Math.max(0, index), bounds) });
                   return;
                 }
-                patchStyle({ ...style, placement: "flow", x: undefined, y: undefined, width: undefined });
+                patchStyle({
+                  ...style,
+                  placement: block.type === "image" || block.type === "video" ? "inline" : "flow",
+                  x: undefined,
+                  y: undefined,
+                  width: undefined,
+                  xMm: undefined,
+                  yMm: undefined,
+                  widthMm: undefined,
+                  pageIndex: undefined,
+                });
               }}
             />
-            Sayfada taşı (metin kutusu)
+            Sayfada serbest taşı
           </label>
           <p className="mt-1 text-[11px] text-[#8aa0bd]">
-            Kutunun mavi çubuğundan sürükle. Sol / Orta / Sağ / Tam ile hizala. Kenarlardan boyutlandır. Alt+ok ile kaydır.
+            Bloğun köşesindeki taşıma tutamacından sürükleyin. Blok sayfanın yazı alanı içinde kalır. Kenarlardan
+            boyutlandırın, Alt+ok ile ince ayar yapın.
           </p>
           {isFree(style) ? (
             <div className="mt-2 space-y-2">
               <div className="flex flex-wrap gap-1">
-                {BOX_PRESETS.map((preset) => (
+                {boxPresets(bounds).map((preset) => (
                   <button
                     key={preset.id}
                     type="button"
                     className="rounded bg-[#102038] px-2 py-1 text-[10px] text-white"
-                    onClick={() =>
+                    onClick={() => {
                       patchStyle({
                         ...style,
                         placement: style.placement === "freeBehind" ? "freeBehind" : "freeFront",
-                        x: preset.x,
-                        y: style.y ?? preset.y,
-                        width: preset.width,
-                      })
-                    }
+                        ...clampFreeBox({ x: preset.x, y: freeBox.y, width: preset.width }, bounds),
+                      });
+                      settleFreeBlockSoon(selectedId);
+                    }}
                   >
                     {preset.label}
                   </button>
                 ))}
               </div>
-              <Label htmlFor="box-width">Kutu genişliği (%{style.width ?? 88})</Label>
+              <Label htmlFor="box-width">Kutu genişliği (%{Math.round(freeBox.width)})</Label>
               <input
                 id="box-width"
                 type="range"
-                min={20}
-                max={100}
-                value={style.width ?? 88}
-                onChange={(event) => patchStyle({ ...style, width: Number(event.target.value) })}
+                min={MIN_FREE_WIDTH}
+                max={Math.floor(bounds.maxX - freeBox.x)}
+                value={Math.round(freeBox.width)}
+                onChange={(event) => setFreeWidth(selectedId, Number(event.target.value))}
                 className="mt-1 w-full"
               />
             </div>

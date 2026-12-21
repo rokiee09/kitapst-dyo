@@ -50,7 +50,20 @@ persist();
 
 export async function previewInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const result = await dispatch(command, args ?? {});
-  return result as T;
+  return detach(result) as T;
+}
+
+/**
+ * Sonucu kayıtlı veriden ayırır. Masaüstü sürümünde yanıtlar her çağrıda yeni nesne olarak gelir;
+ * tarayıcıda da aynı davranış, arayüzdeki blokların kayıt sırasında sessizce değişmesini önler.
+ */
+function detach(value: unknown): unknown {
+  if (value === null || typeof value !== "object") return value;
+  try {
+    return structuredClone(value);
+  } catch {
+    return value;
+  }
 }
 
 async function dispatch(command: string, args: Record<string, unknown>): Promise<unknown> {

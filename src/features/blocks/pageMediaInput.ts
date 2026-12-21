@@ -1,10 +1,13 @@
 import { toast } from "sonner";
 import { assetService } from "@/services/assets";
 import { isTauriRuntime } from "@/services/tauri/invoke";
-import { defaultMediaStyle, mmToPercent, percentToMm } from "@/features/blocks/mediaLayout";
+import { clampFreeBox, freeBounds } from "@/features/blocks/freeBounds";
+import { insertionPoint } from "@/features/blocks/freeDrag";
+import { defaultMediaStyle, percentToMm } from "@/features/blocks/mediaLayout";
+import { pagePixels, resolvePageSpec } from "@/page/pageSpec";
 import { useEditorStore } from "@/stores/editorStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import type { Asset } from "@/types/domain";
+import type { Asset, BlockStyle } from "@/types/domain";
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
 const VIDEO_EXT = /\.(mp4|webm|mov|mkv)$/i;
@@ -17,11 +20,8 @@ export async function addImageAssetToPage(
   asset: Asset,
   options?: { xPercent?: number; yPercent?: number; pageIndex?: number; afterBlockId?: string | null },
 ) {
-  const book = useWorkspaceStore.getState().book;
-  const x = options?.xPercent ?? 58;
-  const y = options?.yPercent ?? 8;
-  const width = 36;
-  const mm = percentToMm(x, y, width, book);
+  const style = freeStyleAt(options);
+  const width = Math.round(style.width ?? 40);
   await useEditorStore.getState().addBlock(
     "image",
     options?.afterBlockId ?? useEditorStore.getState().selectedBlockId,
@@ -40,17 +40,34 @@ export async function addImageAssetToPage(
       showInPdf: true,
       showInHtml: true,
     },
-    {
-      ...defaultMediaStyle("freeFront"),
-      x,
-      y,
-      width,
-      xMm: mm.xMm,
-      yMm: mm.yMm,
-      widthMm: mm.widthMm,
-      pageIndex: options?.pageIndex ?? 0,
-    },
+    style,
   );
+}
+
+/** Yeni serbest medya için yazı alanı içinde kutu. Nokta verilirse kutu o noktaya ortalanır. */
+function freeStyleAt(point?: { xPercent?: number; yPercent?: number; pageIndex?: number }): BlockStyle {
+  const book = useWorkspaceStore.getState().book;
+  const bounds = freeBounds(book);
+  const base = defaultMediaStyle("freeFront", bounds);
+  const width = base.width ?? 40;
+  const px = pagePixels(resolvePageSpec(book));
+  const height = width * 0.62 * (px.width / Math.max(px.height, 1));
+  const fallback = insertionPoint();
+  const box = clampFreeBox(
+    {
+      x: (point?.xPercent ?? (bounds.minX + bounds.maxX) / 2) - width / 2,
+      y: point?.yPercent != null ? point.yPercent - height / 2 : (fallback.y ?? bounds.minY),
+      width,
+    },
+    bounds,
+    height,
+  );
+  return {
+    ...base,
+    ...box,
+    ...percentToMm(box.x, box.y, box.width, book),
+    pageIndex: point?.pageIndex ?? fallback.pageIndex,
+  };
 }
 
 export async function handlePagePaste(event: ClipboardEvent) {
@@ -80,8 +97,8 @@ export function dropPointPercent(event: DragEvent, page: Element) {
   const x = ((event.clientX - rect.left) / Math.max(rect.width, 1)) * 100;
   const y = ((event.clientY - rect.top) / Math.max(rect.height, 1)) * 100;
   return {
-    xPercent: Math.min(92, Math.max(0, x)),
-    yPercent: Math.min(92, Math.max(0, y)),
+    xPercent: Math.min(100, Math.max(0, x)),
+    yPercent: Math.min(100, Math.max(0, y)),
     pageIndex: Number((page as HTMLElement).dataset.pageIndex ?? 0) || 0,
   };
 }
@@ -141,11 +158,7 @@ export async function handlePageDrop(event: DragEvent) {
         align: "center",
         fit: "cover",
       },
-      {
-        ...defaultMediaStyle("freeFront"),
-        ...pointToStyle(point),
-        pageIndex: point.pageIndex,
-      },
+      freeStyleAt(point),
     );
     toast.success("Video sayfaya eklendi.");
     return true;
@@ -207,11 +220,7 @@ export async function handlePageDrop(event: DragEvent) {
           width: 36,
           align: "center",
           fit: "cover",
-        }, {
-          ...defaultMediaStyle("freeFront"),
-          ...pointToStyle(point),
-          pageIndex: point.pageIndex,
-        });
+        }, freeStyleAt(point));
         toast.success("Video bırakıldığı yere eklendi.");
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "Video eklenemedi.");
@@ -222,31 +231,3 @@ export async function handlePageDrop(event: DragEvent) {
   return false;
 }
 
-function pointToStyle(point: { xPercent: number; yPercent: number; pageIndex?: number }) {
-  const book = useWorkspaceStore.getState().book;
-  const width = 36;
-  const mm = percentToMm(point.xPercent, point.yPercent, width, book);
-  return {
-    x: point.xPercent,
-    y: point.yPercent,
-    width,
-    xMm: mm.xMm,
-    yMm: mm.yMm,
-    widthMm: mm.widthMm,
-    pageIndex: point.pageIndex ?? 0,
-  };
-}
-
-export function syncMmFromPercent(
-  x: number,
-  y: number,
-  width: number,
-) {
-  const book = useWorkspaceStore.getState().book;
-  return percentToMm(x, y, width, book);
-}
-
-export function syncPercentFromMm(xMm: number, yMm: number, widthMm: number) {
-  const book = useWorkspaceStore.getState().book;
-  return mmToPercent(xMm, yMm, widthMm, book);
-}

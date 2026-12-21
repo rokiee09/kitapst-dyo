@@ -1,8 +1,8 @@
 import { Plus } from "lucide-react";
-import { chapterService } from "@/services";
+import { addPageUnderChapter } from "@/features/chapters/bookOutline";
 import { useEditorStore } from "@/stores/editorStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { displayChapterLabel, pageSheetFamily } from "@/utils/chapterTree";
+import { displayChapterLabel, isFrontMatterTitle, pageSheetFamily } from "@/utils/chapterTree";
 import { cn } from "@/lib/utils";
 
 export function PageSheetNav() {
@@ -10,8 +10,8 @@ export function PageSheetNav() {
   const selectedChapterId = useWorkspaceStore((state) => state.selectedChapterId);
   const family = pageSheetFamily(chapters, selectedChapterId);
   if (!family) return null;
+  if (isFrontMatterTitle(family.parent.title)) return null;
   const parentId = family.parent.id;
-  const nextLabel = family.nextLabel;
   const sheets = family.sheets;
   const currentId = family.current.id;
 
@@ -21,13 +21,9 @@ export function PageSheetNav() {
   }
 
   async function addSheet() {
-    const created = await useWorkspaceStore.getState().createChapter(parentId);
+    const created = await addPageUnderChapter(parentId);
     if (!created) return;
-    if (created.number) {
-      await useWorkspaceStore.getState().renameChapter(created.id, `Sayfa ${created.number}`);
-    }
-    const blocks = await chapterService.setActive(created.id);
-    useEditorStore.getState().setBlocks(blocks);
+    useEditorStore.getState().setBlocks(created.blocks);
   }
 
   return (
@@ -56,7 +52,7 @@ export function PageSheetNav() {
           onClick={() => void addSheet()}
         >
           <Plus size={11} />
-          {nextLabel} aç
+          Sayfa ekle
         </button>
       </div>
     </div>

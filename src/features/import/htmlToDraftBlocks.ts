@@ -8,7 +8,10 @@ export interface DraftBlock {
   style?: BlockStyle;
 }
 
-export function htmlToDraftBlocks(html: string): DraftBlock[] {
+let importContentWidth = 600;
+
+export function htmlToDraftBlocks(html: string, contentWidthPx = 600): DraftBlock[] {
+  importContentWidth = Math.max(120, contentWidthPx);
   const doc = new DOMParser().parseFromString(`<div id="root">${html}</div>`, "text/html");
   const root = doc.getElementById("root");
   if (!root) return [];
@@ -126,7 +129,7 @@ function pushImage(img: HTMLImageElement, out: DraftBlock[], align: BlockStyle["
   const widthPx = Number(img.getAttribute("width")) || 0;
   const heightPx = Number(img.getAttribute("height")) || 0;
   const width = widthPx
-    ? Math.min(100, Math.max(8, Math.round((widthPx / 600) * 100) || 100))
+    ? Math.min(100, Math.max(8, Math.round((widthPx / importContentWidth) * 100) || 100))
     : 100;
   const wrap = img.getAttribute("data-ks-wrap") || "inline";
   const inline = img.getAttribute("data-ks-inline") !== "0" && wrap === "inline";

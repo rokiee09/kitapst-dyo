@@ -14,7 +14,7 @@ import {
   type FitResult,
   type FitWarning,
 } from "@/features/blocks/pageFit";
-import { isFree } from "@/features/blocks/blockStyle";
+import { freeBlocksOnPage, isFree } from "@/features/blocks/blockStyle";
 import { blockService } from "@/services";
 import { useEditorStore } from "@/stores/editorStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
@@ -174,7 +174,7 @@ export function BookPreview({
           key: `${entry.chapter.id}-${index}`,
           kind: "chapter",
           chapter: entry.chapter,
-          blocks: index === 0 ? [...pageFlow, ...free] : pageFlow,
+          blocks: [...pageFlow, ...freeBlocksOnPage(free, index)],
           number: page,
           label: displayChapterLabel(entry.chapter),
           warnings: index === 0 && ready && fit ? fit.warnings : [],
@@ -253,6 +253,7 @@ export function BookPreview({
                 showGuide
                 style={paperStyle}
                 footer={footer}
+                pageIndex={index}
                 sheetRef={(node) => {
                   sheetRefs.current[index] = node;
                 }}
@@ -346,7 +347,7 @@ function ChapterPage({
           {displayChapterLabel(chapter)}
         </h1>
       ) : null}
-      <div className="space-y-4" data-flow-stack="">
+      <div className="flex flex-col" data-flow-stack="">
         {flow.length === 0 && first ? <p className="text-sm opacity-60">Bu bölümde henüz içerik yok.</p> : null}
         {flow.map((block) => (
           <BlockWrapper key={block.id} block={block} editable={false} pageFit={warningById.get(block.id)}>

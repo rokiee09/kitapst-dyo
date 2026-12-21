@@ -22,6 +22,7 @@ export function BookSheet({
   footer,
   id,
   sheetRef,
+  pageIndex,
 }: {
   children: ReactNode;
   book?: PageBookFields | null;
@@ -34,6 +35,7 @@ export function BookSheet({
   footer?: ReactNode;
   id?: string;
   sheetRef?: (node: HTMLElement | null) => void;
+  pageIndex?: number;
 }) {
   const pageRef = useRef<HTMLElement>(null);
   const [overflow, setOverflow] = useState(false);
@@ -95,6 +97,7 @@ export function BookSheet({
         style={sheetInlineStyle(spec, style)}
         data-page-width-mm={spec.widthMm}
         data-page-height-mm={spec.heightMm}
+        data-page-index={pageIndex ?? 0}
       >
         {children}
         {showGuide ? (

@@ -59,6 +59,8 @@ export interface BlockStyle {
   heightMm?: number;
   /** Serbest görselin bağlı olduğu paragraf/başlık. */
   anchorBlockId?: string | null;
+  /** Serbest bloğun durduğu sayfa (0 tabanlı). */
+  pageIndex?: number;
   /** Kitap geneli metin stili (Word içe aktarım). */
   textStyle?: string;
 }

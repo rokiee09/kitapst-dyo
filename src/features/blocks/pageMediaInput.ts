@@ -15,7 +15,7 @@ export async function importImageBytes(bytes: number[], filename: string): Promi
 
 export async function addImageAssetToPage(
   asset: Asset,
-  options?: { xPercent?: number; yPercent?: number; afterBlockId?: string | null },
+  options?: { xPercent?: number; yPercent?: number; pageIndex?: number; afterBlockId?: string | null },
 ) {
   const book = useWorkspaceStore.getState().book;
   const x = options?.xPercent ?? 58;
@@ -48,6 +48,7 @@ export async function addImageAssetToPage(
       xMm: mm.xMm,
       yMm: mm.yMm,
       widthMm: mm.widthMm,
+      pageIndex: options?.pageIndex ?? 0,
     },
   );
 }
@@ -81,6 +82,7 @@ export function dropPointPercent(event: DragEvent, page: Element) {
   return {
     xPercent: Math.min(92, Math.max(0, x)),
     yPercent: Math.min(92, Math.max(0, y)),
+    pageIndex: Number((page as HTMLElement).dataset.pageIndex ?? 0) || 0,
   };
 }
 
@@ -142,6 +144,7 @@ export async function handlePageDrop(event: DragEvent) {
       {
         ...defaultMediaStyle("freeFront"),
         ...pointToStyle(point),
+        pageIndex: point.pageIndex,
       },
     );
     toast.success("Video sayfaya eklendi.");
@@ -207,6 +210,7 @@ export async function handlePageDrop(event: DragEvent) {
         }, {
           ...defaultMediaStyle("freeFront"),
           ...pointToStyle(point),
+          pageIndex: point.pageIndex,
         });
         toast.success("Video bırakıldığı yere eklendi.");
       } catch (error) {
@@ -218,7 +222,7 @@ export async function handlePageDrop(event: DragEvent) {
   return false;
 }
 
-function pointToStyle(point: { xPercent: number; yPercent: number }) {
+function pointToStyle(point: { xPercent: number; yPercent: number; pageIndex?: number }) {
   const book = useWorkspaceStore.getState().book;
   const width = 36;
   const mm = percentToMm(point.xPercent, point.yPercent, width, book);
@@ -229,6 +233,7 @@ function pointToStyle(point: { xPercent: number; yPercent: number }) {
     xMm: mm.xMm,
     yMm: mm.yMm,
     widthMm: mm.widthMm,
+    pageIndex: point.pageIndex ?? 0,
   };
 }
 

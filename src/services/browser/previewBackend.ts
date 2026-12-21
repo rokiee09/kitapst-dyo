@@ -15,6 +15,8 @@ import type {
 } from "@/types/domain";
 import { getPreviewFile } from "@/services/browser/previewFiles";
 import { allowedBlockType, builtinTemplates, defaultBlockData } from "@/services/browser/previewTemplates";
+import { BOOK_1621_PAGE, bookPageFields, isLegacyClassicPage } from "@/page/pageSpec";
+import { buildEpubBlob, buildPagedHtml } from "@/features/export/exportLayout";
 
 const STORAGE_KEY = "kitap-studiosu-browser-preview-v1";
 const DEMO_PATH = "Tarayıcı/Kitaplar/TAKTİK EĞİTİM";
@@ -234,7 +236,14 @@ function updateBook(raw: Record<string, unknown>): Book {
   if (typeof raw.pageNumberStart === "number") book.pageNumberStart = clamp(Math.round(raw.pageNumberStart), 0, 9999);
   if (typeof raw.lineHeight === "number") book.lineHeight = clamp(raw.lineHeight, 1, 3);
   const preset = nonempty(raw.pageSizePreset);
-  if (preset === "classic" || preset === "a4" || preset === "a5" || preset === "book1724" || preset === "custom") {
+  if (
+    preset === "classic" ||
+    preset === "a4" ||
+    preset === "a5" ||
+    preset === "book1724" ||
+    preset === "book1621" ||
+    preset === "custom"
+  ) {
     book.pageSizePreset = preset;
   }
   if (typeof raw.pageWidthMm === "number") book.pageWidthMm = clamp(raw.pageWidthMm, 80, 400);
@@ -276,15 +285,6 @@ function createChapter(raw: Record<string, unknown>): Chapter {
   const templateId = nonempty(raw.templateId);
   if (templateId) {
     insertTemplateSpecs(book, chapter.id, templateSpecs(book, templateId));
-  } else if (
-    !parentId &&
-    title !== "Kapak" &&
-    title !== "Önsöz" &&
-    title !== "Giriş" &&
-    title !== "İçindekiler"
-  ) {
-    ensureChapterFrontPages(book, chapter.id);
-    refreshBookToc(book);
   }
   renumberBookChapters(book);
   if (parentId) refreshChapterToc(book, parentId);
@@ -685,11 +685,25 @@ async function readImportBytes(path: string): Promise<Uint8Array> {
   return new Uint8Array(await file.arrayBuffer());
 }
 
-function exportBook(raw: Record<string, unknown>): { format: string; outputPath: string } {
+async function exportBook(raw: Record<string, unknown>): Promise<{ format: string; outputPath: string }> {
   const format = str(raw.format) || "html";
-  const book = current();
-  const html = renderHtml(book);
-  const filename = `${safeName(book.book.title)}.${format === "pdf" || format === "epub" ? "html" : format === "mobile" ? "html" : "html"}`;
+  const stored = current();
+  const source = {
+    book: stored.book,
+    chapters: stored.chapters,
+    blocks: stored.blocks,
+    assets: Object.fromEntries(assetData.entries()),
+  };
+  const base = safeName(stored.book.title);
+  if (format === "epub") {
+    const blob = await buildEpubBlob(source);
+    const filename = `${base}.epub`;
+    download(filename, blob);
+    return { format, outputPath: `Tarayıcı/indirilenler/${filename}` };
+  }
+  const paged = format === "pdf" || format === "printPdf" || format === "print-pdf" || format === "baski";
+  const html = paged || format === "html" || format === "mobile" ? buildPagedHtml(source, paged ? "pdf" : "html") : renderHtml(stored);
+  const filename = `${base}${paged ? "-baski" : ""}.html`;
   download(filename, new Blob([html], { type: "text/html;charset=utf-8" }));
   return { format, outputPath: `Tarayıcı/indirilenler/${filename}` };
 }
@@ -825,7 +839,7 @@ function chapterNumber(book: StoredBook, parentId: string | null, order: number)
 }
 
 function isFrontMatterTitle(title: string): boolean {
-  return title === "Kapak" || title === "Önsöz" || title === "Giriş" || title === "İçindekiler";
+  return title === "Kapak" || title === "Önsöz" || title === "Giriş" || title === "İçindekiler" || title === "İçerik" || title === "Fihrist";
 }
 
 function renumberBookChapters(book: StoredBook) {
@@ -940,12 +954,21 @@ function loadLibrary(): LibraryState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as LibraryState;
-      if (parsed.currentPath && parsed.books?.[parsed.currentPath]) return parsed;
+      if (parsed.currentPath && parsed.books?.[parsed.currentPath]) {
+        for (const stored of Object.values(parsed.books)) migrateStoredBook(stored);
+        return parsed;
+      }
     }
   } catch {
     // Bozuk kayıtta örnek kitaba dön.
   }
   return { currentPath: DEMO_PATH, books: { [DEMO_PATH]: seedDemo() } };
+}
+
+function migrateStoredBook(stored: StoredBook) {
+  if (isLegacyClassicPage(stored.book)) {
+    Object.assign(stored.book, bookPageFields(BOOK_1621_PAGE));
+  }
 }
 
 function persist() {
@@ -982,10 +1005,11 @@ function seedDemo(): StoredBook {
   book.book.publisher = "Kitap Stüdyosu Yayınları";
   book.chapters = [
     chapter(bookId, preface, null, "Önsöz", null, 0, ts),
-    chapter(bookId, "ch-giris", null, "Giriş", "1", 1, ts),
-    chapter(bookId, "ch-kavram", null, "Temel Kavramlar", "2", 2, ts),
-    chapter(bookId, "ch-risk", null, "Risk ve Tehdit", "3", 3, ts),
-    chapter(bookId, "ch-hayatta", null, "Hayatta Kalma Bakış Açısı", "4", 4, ts),
+    chapter(bookId, "ch-icindekiler", null, "İçindekiler", null, 1, ts),
+    chapter(bookId, "ch-giris", null, "Giriş", null, 2, ts),
+    chapter(bookId, "ch-kavram", null, "Temel Kavramlar", "2", 3, ts),
+    chapter(bookId, "ch-risk", null, "Risk ve Tehdit", "3", 4, ts),
+    chapter(bookId, "ch-hayatta", null, "Hayatta Kalma Bakış Açısı", "4", 5, ts),
     chapter(bookId, "ch-genel", "ch-hayatta", "Genel Bakış", "4.1", 0, ts),
     chapter(bookId, "ch-prensip", "ch-hayatta", "Uygulama Prensipleri", "4.2", 1, ts),
     chapter(bookId, "ch-durum", "ch-prensip", "Durumu Değerlendirin", "4.2.1", 0, ts),
@@ -994,9 +1018,9 @@ function seedDemo(): StoredBook {
     chapter(bookId, "ch-iletisim", "ch-prensip", "İletişimi Sürdürün", "4.2.4", 3, ts),
     chapter(bookId, "ch-enerji", "ch-prensip", "Enerjinizi Koruyun", "4.2.5", 4, ts),
     chapter(bookId, breathing, "ch-prensip", "Doğru Bir Teknikle Nefes Alıp Verin", "4.2.6", 5, ts),
-    chapter(bookId, "ch-olay", null, "Örnek Olaylar", "5", 5, ts),
-    chapter(bookId, "ch-sonuc", null, "Sonuç", "6", 6, ts),
-    chapter(bookId, sources, null, "Kaynakça", null, 7, ts),
+    chapter(bookId, "ch-olay", null, "Örnek Olaylar", "5", 6, ts),
+    chapter(bookId, "ch-sonuc", null, "Sonuç", "6", 7, ts),
+    chapter(bookId, sources, null, "Kaynakça", null, 8, ts),
   ];
   book.blocks = [
     block(preface, "heading", 0, { level: 1, content: richHeading(1, "Önsöz") }, ts),
@@ -1120,6 +1144,9 @@ function seedDemo(): StoredBook {
     ),
     block(sources, "paragraph", 0, { content: richParagraph("Kaynakça bu örnekte yer tutucu olarak bırakılmıştır.") }, ts),
   ];
+  insertTemplateSpecs(book, "ch-icindekiler", templateSpecs(book, "builtin-icindekiler"));
+  insertTemplateSpecs(book, "ch-giris", templateSpecs(book, "builtin-giris"));
+  refreshBookToc(book);
   book.settings.lastOpenedChapterId = breathing;
   book.versions = [
     {
@@ -1156,7 +1183,6 @@ function emptyBook(title: string, path: string): StoredBook {
   const contentId = crypto.randomUUID();
   book.chapters.push(chapter(bookId, contentId, null, "1. Bölüm", "1", 4, ts));
   book.blocks.push(block(contentId, "paragraph", 0, { content: richParagraph("Yazmaya buradan başlayın.") }, ts));
-  ensureChapterFrontPages(book, contentId);
   refreshBookToc(book);
   book.settings.lastOpenedChapterId = book.chapters[0]?.id ?? contentId;
   book.versions = [
@@ -1303,41 +1329,18 @@ function pullDriveSync() {
   return snapshot(current());
 }
 
-function ensureChapterFrontPages(book: StoredBook, parentId: string) {
-  const pages = [
-    ["Önsöz", "builtin-onsoz"],
-    ["Giriş", "builtin-giris"],
-    ["İçindekiler", "builtin-icindekiler"],
-  ] as const;
-  for (const [title, templateId] of pages) {
-    if (book.chapters.some((chapter) => chapter.parentId === parentId && chapter.title === title)) continue;
-    const siblings = book.chapters.filter((chapter) => chapter.parentId === parentId);
-    const order = siblings.reduce((max, chapter) => Math.max(max, chapter.order), -1) + 1;
-    const ts = now();
-    const id = crypto.randomUUID();
-    book.chapters.push({
-      id,
-      bookId: book.book.id,
-      parentId,
-      title,
-      number: chapterNumber(book, parentId, order),
-      order,
-      createdAt: ts,
-      updatedAt: ts,
-    });
-    insertTemplateSpecs(book, id, templateSpecs(book, templateId));
-  }
-  refreshChapterToc(book, parentId);
-}
-
 function refreshBookToc(book: StoredBook) {
-  const toc = book.chapters.find((chapter) => !chapter.parentId && chapter.title === "İçindekiler");
+  const toc = book.chapters.find(
+    (chapter) => !chapter.parentId && (chapter.title === "İçindekiler" || chapter.title === "İçerik"),
+  );
   if (!toc) return;
   writeToc(book, toc.id, null);
 }
 
 function refreshChapterToc(book: StoredBook, parentId: string) {
-  const toc = book.chapters.find((chapter) => chapter.parentId === parentId && chapter.title === "İçindekiler");
+  const toc = book.chapters.find(
+    (chapter) => chapter.parentId === parentId && (chapter.title === "İçindekiler" || chapter.title === "İçerik"),
+  );
   if (!toc) return;
   writeToc(book, toc.id, parentId);
 }
@@ -1350,7 +1353,8 @@ function writeToc(book: StoredBook, tocId: string, parentId: string | null) {
         chapter.parentId === parentId &&
         chapter.title !== "Önsöz" &&
         chapter.title !== "Giriş" &&
-        chapter.title !== "İçindekiler"
+        chapter.title !== "İçindekiler" &&
+      chapter.title !== "İçerik"
       );
     }
     return (
@@ -1358,7 +1362,8 @@ function writeToc(book: StoredBook, tocId: string, parentId: string | null) {
       chapter.title !== "Kapak" &&
       chapter.title !== "Önsöz" &&
       chapter.title !== "Giriş" &&
-      chapter.title !== "İçindekiler"
+      chapter.title !== "İçindekiler" &&
+      chapter.title !== "İçerik"
     );
   });
   book.blocks = book.blocks.filter((block) => block.chapterId !== tocId);
@@ -1438,13 +1443,7 @@ function emptyShell(projectId: string, bookId: string, title: string, path: stri
     pageNumberAlign: "center",
     pageNumberStart: 1,
     lineHeight: 1.15,
-    pageSizePreset: "classic",
-    pageWidthMm: (760 * 25.4) / 96,
-    pageHeightMm: (920 * 25.4) / 96,
-    marginTopMm: (56 * 25.4) / 96,
-    marginRightMm: (64 * 25.4) / 96,
-    marginBottomMm: (96 * 25.4) / 96,
-    marginLeftMm: (64 * 25.4) / 96,
+    ...bookPageFields(BOOK_1621_PAGE),
     bookExtrasJson: "{}",
     createdAt: ts,
     updatedAt: ts,

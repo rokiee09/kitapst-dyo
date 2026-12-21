@@ -106,6 +106,15 @@ export function isFree(style: BlockStyle | undefined): boolean {
   return placement === "free" || placement === "freeFront" || placement === "freeBehind";
 }
 
+export function freePageIndex(style: BlockStyle | undefined): number {
+  const value = style?.pageIndex;
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+}
+
+export function freeBlocksOnPage<T extends { style: BlockStyle }>(blocks: T[], pageIndex: number): T[] {
+  return blocks.filter((block) => isFree(block.style) && freePageIndex(block.style) === pageIndex);
+}
+
 export function isWrap(style: BlockStyle | undefined): boolean {
   return style?.placement === "wrapLeft" || style?.placement === "wrapRight";
 }

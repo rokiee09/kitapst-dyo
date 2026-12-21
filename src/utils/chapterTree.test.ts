@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildChapterTree, displayChapterLabel, pageSheetFamily } from "@/utils/chapterTree";
+import { buildChapterTree, displayChapterLabel, firstBodyChapter, pageSheetFamily, splitBookTree } from "@/utils/chapterTree";
 import type { Chapter } from "@/types/domain";
 
 function chapter(partial: Partial<Chapter> & Pick<Chapter, "id" | "title">): Chapter {
@@ -47,6 +47,32 @@ describe("displayChapterLabel", () => {
 
   it("otomatik Sayfa başlığını güncel numarayla gösterir", () => {
     expect(displayChapterLabel({ number: "4.2", title: "Sayfa 4.1" })).toBe("Sayfa 4.2");
+  });
+});
+
+describe("splitBookTree", () => {
+  it("kitap başını Önsöz sonra İçerik sırasına koyar", () => {
+    const tree = buildChapterTree([
+      chapter({ id: "g", title: "Giriş", order: 0 }),
+      chapter({ id: "b", title: "Temel Kavramlar", number: "1", order: 3 }),
+      chapter({ id: "i", title: "İçindekiler", order: 2 }),
+      chapter({ id: "o", title: "Önsöz", order: 1 }),
+    ]);
+    const grouped = splitBookTree(tree);
+    expect(grouped.front.map((item) => item.title)).toEqual(["Önsöz", "İçindekiler", "Giriş"]);
+    expect(grouped.body.map((item) => item.title)).toEqual(["Temel Kavramlar"]);
+    expect(displayChapterLabel(grouped.front[1]!)).toBe("İçerik");
+  });
+
+  it("ilk gövde bölümünü kitap başından ayırır", () => {
+    const first = firstBodyChapter([
+      chapter({ id: "o", title: "Önsöz", order: 0 }),
+      chapter({ id: "i", title: "İçindekiler", order: 1 }),
+      chapter({ id: "g", title: "Giriş", order: 2 }),
+      chapter({ id: "b", title: "Temel Kavramlar", number: "1", order: 3 }),
+      chapter({ id: "c", title: "Risk ve Tehdit", number: "2", order: 4 }),
+    ]);
+    expect(first?.id).toBe("b");
   });
 });
 

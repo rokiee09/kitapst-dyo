@@ -7,8 +7,8 @@ import { insertQrBlock } from "@/features/blocks/insertQr";
 import { MediaCaption } from "@/features/blocks/MediaCaption";
 import { MediaChrome } from "@/features/blocks/MediaChrome";
 import { readImageData } from "@/features/blocks/blockData";
-import { isFree, isWrap } from "@/features/blocks/blockStyle";
-import { percentToMm } from "@/features/blocks/mediaLayout";
+import { clampBox, isFree, isWrap } from "@/features/blocks/blockStyle";
+import { findAnchorBlockId, percentToMm } from "@/features/blocks/mediaLayout";
 import { useEditorStore } from "@/stores/editorStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { cn } from "@/lib/utils";
@@ -120,6 +120,65 @@ export function ImageBlock({ block, editable }: { block: ContentBlock; editable:
     window.addEventListener("pointerup", onUp);
   }
 
+  function startLift(event: ReactPointerEvent<HTMLImageElement>) {
+    if (!editable || free || event.button !== 0) return;
+    const page = figureRef.current?.closest(".book-page") as HTMLElement | null;
+    const figure = figureRef.current;
+    if (!page || !figure) return;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let lifted = false;
+
+    function place(clientX: number, clientY: number) {
+      const hover =
+        (document.elementFromPoint(clientX, clientY)?.closest(".book-page") as HTMLElement | null) ?? page;
+      const figureNow = figureRef.current;
+      if (!hover || !figureNow) return;
+      const pageRect = hover.getBoundingClientRect();
+      const figRect = figureNow.getBoundingClientRect();
+      const width = Math.min(100, Math.max(8, (figRect.width / Math.max(pageRect.width, 1)) * 100));
+      const x = ((clientX - pageRect.left) / Math.max(pageRect.width, 1)) * 100 - width / 2;
+      const y = ((figRect.top - pageRect.top) / Math.max(pageRect.height, 1)) * 100 +
+        ((clientY - startY) / Math.max(pageRect.height, 1)) * 100;
+      const boxed = clampBox(x, y, width);
+      const pageIndex = Number(hover.dataset.pageIndex ?? 0) || 0;
+      const mm = percentToMm(boxed.x, boxed.y, boxed.width, book);
+      const blocks = useEditorStore.getState().blocks;
+      const styleNow =
+        useEditorStore.getState().blocks.find((item) => item.id === block.id)?.style ?? block.style;
+      useEditorStore.getState().updateBlockLocal(block.id, {
+        data: { ...data, width: Math.round(boxed.width) },
+        style: {
+          ...styleNow,
+          placement: "freeFront",
+          ...boxed,
+          width: boxed.width,
+          pageIndex,
+          xMm: mm.xMm,
+          yMm: mm.yMm,
+          widthMm: mm.widthMm,
+          anchorBlockId: styleNow.anchorBlockId ?? findAnchorBlockId(blocks, block.id),
+        },
+      });
+    }
+
+    function onMove(moveEvent: PointerEvent) {
+      if (!lifted && Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 5) return;
+      lifted = true;
+      moveEvent.preventDefault();
+      place(moveEvent.clientX, moveEvent.clientY);
+    }
+
+    function onUp() {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      if (lifted) useEditorStore.getState().scheduleSave(block.id);
+    }
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
   const alignClass =
     free || wrap
       ? "w-full"
@@ -148,9 +207,10 @@ export function ImageBlock({ block, editable }: { block: ContentBlock; editable:
         <img
           src={src}
           alt={data.alt}
-          className="block h-auto w-full select-none shadow-sm"
+          className={cn("block h-auto w-full select-none shadow-sm", editable && "cursor-grab active:cursor-grabbing")}
           draggable={false}
           style={{ borderRadius: data.borderRadius || 0 }}
+          onPointerDown={startLift}
         />
       ) : (
         <div className="flex min-h-36 items-center justify-center rounded-md border border-dashed border-[#d6d0c4] bg-[#f6f1e6] px-4 text-sm text-[#5b6578]">

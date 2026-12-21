@@ -160,7 +160,7 @@ function FileMenu({
           }}
         >
           <Plus size={14} className="mr-2" />
-          Yeni bölüm
+          Bölüm ekle
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setView("library")}>
           <Library size={14} className="mr-2" />
@@ -184,7 +184,7 @@ function FileMenu({
           Word içe aktar
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuLabel>Sayfa yapıları</DropdownMenuLabel>
+        <DropdownMenuLabel>Kitap başı</DropdownMenuLabel>
         {BOOK_PAGE_STRUCTURES.map((page) => (
           <DropdownMenuItem key={page.id} onSelect={() => void addBookPage(page.id as BookPageStructureId)}>
             {page.title}

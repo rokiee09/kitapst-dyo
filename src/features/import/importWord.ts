@@ -1,7 +1,5 @@
 import { toast } from "sonner";
 import { importDocx } from "@/features/import/docxToDrafts";
-import { askWordImportMode } from "@/features/import/ImportWordDialog";
-import { paginateDrafts } from "@/features/import/paginateDrafts";
 import { plainTextToDraftBlocks, type DraftBlock } from "@/features/import/htmlToDraftBlocks";
 import { invokeCommand } from "@/services/tauri/invoke";
 import { useEditorStore } from "@/stores/editorStore";
@@ -14,11 +12,6 @@ export async function importWordIntoChapter() {
   if (!path) return;
 
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  let mode: "adapt" | "reflow" | null = "reflow";
-  if (ext === "docx") {
-    mode = await askWordImportMode();
-    if (!mode) return;
-  }
 
   const toastId = toast.loading("Word dosyası okunuyor…");
   try {
@@ -27,33 +20,13 @@ export async function importWordIntoChapter() {
     let drafts: DraftBlock[] = [];
 
     if (ext === "docx") {
-      const imported = await importDocx(bytes);
-      if (mode === "adapt" && imported.meta.page) {
-        const page = imported.meta.page;
-        const book = useWorkspaceStore.getState().book;
-        if (book) {
-          await useWorkspaceStore.getState().updateBook(
-            {
-              ...book,
-              pageSizePreset: "custom",
-              pageWidthMm: clamp(page.widthMm, 80, 400),
-              pageHeightMm: clamp(page.heightMm, 80, 500),
-              marginTopMm: clamp(page.marginTopMm, 0, 80),
-              marginRightMm: clamp(page.marginRightMm, 0, 80),
-              marginBottomMm: clamp(page.marginBottomMm, 0, 80),
-              marginLeftMm: clamp(page.marginLeftMm, 0, 80),
-            },
-            { silent: true },
-          );
-        }
-      }
       const book = useWorkspaceStore.getState().book;
-      drafts = paginateDrafts(imported.drafts, book);
+      const imported = await importDocx(bytes, book);
+      drafts = imported.drafts;
       drafts = await hydrateImportedImages(drafts);
     } else {
       const text = new TextDecoder("utf-8").decode(bytes);
       drafts = plainTextToDraftBlocks(text);
-      drafts = paginateDrafts(drafts, useWorkspaceStore.getState().book);
     }
 
     if (drafts.length === 0) {
@@ -63,19 +36,10 @@ export async function importWordIntoChapter() {
     const pages = drafts.filter((d) => d.type === "pageBreak").length + 1;
     toast.loading(`${drafts.length} blok · ~${pages} sayfa ekleniyor…`, { id: toastId });
     await useEditorStore.getState().importDrafts(drafts);
-    toast.success(
-      mode === "adapt"
-        ? "Word içeriği eklendi; kitap sayfası Word boyutuna uyarlandı."
-        : "Word içeriği biçimiyle sayfalara bölünerek eklendi.",
-      { id: toastId },
-    );
+    toast.success("Word içeriği yazı stili ve sayfa yapısıyla eklendi.", { id: toastId });
   } catch (error) {
     toast.error(error instanceof Error ? error.message : "Word içe aktarılamadı.", { id: toastId });
   }
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, Math.round(value * 100) / 100));
 }
 
 async function hydrateImportedImages(drafts: DraftBlock[]): Promise<DraftBlock[]> {

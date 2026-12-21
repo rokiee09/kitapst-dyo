@@ -3,15 +3,15 @@ import { BlockCanvas } from "@/features/blocks/BlockCanvas";
 import { BookPreview } from "@/features/preview/BookPreview";
 import { FormattingToolbar } from "@/features/editor/FormattingToolbar";
 import { PageNumberControls } from "@/features/editor/PageNumberControls";
-import { BOOK_PAGE_WIDTH } from "@/features/blocks/BookSheet";
+import { pagePixels, resolvePageSpec } from "@/page/pageSpec";
 import { tr } from "@/i18n/tr";
 import { useUiStore } from "@/stores/uiStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import type { PreviewMode } from "@/types/domain";
 
-function fitZoom(availableWidth: number, mode: PreviewMode): number {
+function fitZoom(availableWidth: number, mode: PreviewMode, pageWidth: number): number {
   const needed =
-    mode === "phone" ? 390 + 48 + 16 : mode === "tablet" ? 780 + 48 + 16 : BOOK_PAGE_WIDTH + 24 + 16;
+    mode === "phone" ? 390 + 48 + 16 : mode === "tablet" ? 780 + 48 + 16 : pageWidth + 24 + 16;
   if (availableWidth <= 0 || needed <= 0) return 100;
   const pct = Math.floor((availableWidth / needed) * 100);
   return Math.min(100, Math.max(60, pct));
@@ -19,6 +19,8 @@ function fitZoom(availableWidth: number, mode: PreviewMode): number {
 
 export function EditorWorkspace() {
   const selectedChapterId = useWorkspaceStore((state) => state.selectedChapterId);
+  const book = useWorkspaceStore((state) => state.book);
+  const pageWidth = pagePixels(resolvePageSpec(book)).width;
   const previewMode = useUiStore((state) => state.previewMode);
   const previewing = useUiStore((state) => state.previewing);
   const zoom = useUiStore((state) => state.zoom);
@@ -38,7 +40,7 @@ export function EditorWorkspace() {
   }, [previewing, selectedChapterId]);
 
   const effectiveZoom = zoomFit
-    ? fitZoom(scrollWidth, previewing ? previewMode : "book")
+    ? fitZoom(scrollWidth, previewing ? previewMode : "book", pageWidth)
     : zoom;
   const scale = effectiveZoom / 100;
 

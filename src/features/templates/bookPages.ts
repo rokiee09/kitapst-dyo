@@ -11,7 +11,7 @@ export const BOOK_PAGE_STRUCTURES = [
   },
   {
     id: "builtin-icindekiler",
-    title: "İçindekiler",
+    title: "İçerik",
     hint: "Bölüm listesi sayfası",
   },
   {

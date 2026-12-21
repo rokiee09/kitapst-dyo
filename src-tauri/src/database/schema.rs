@@ -105,6 +105,7 @@ pub fn migrate(conn: &Connection) -> Result<(), AppError> {
     migrate_v6(conn)?;
     migrate_v7(conn)?;
     migrate_v8(conn)?;
+    migrate_v9(conn)?;
     Ok(())
 }
 
@@ -310,5 +311,46 @@ fn migrate_v8(conn: &Connection) -> Result<(), AppError> {
         )?;
     }
     ensure_migration(conn, 8)?;
+    Ok(())
+}
+
+fn migrate_v9(conn: &Connection) -> Result<(), AppError> {
+    conn.execute(
+        "UPDATE book SET
+            page_size_preset = 'book1621',
+            page_width_mm = 160,
+            page_height_mm = 210,
+            margin_top_mm = 15,
+            margin_right_mm = 15,
+            margin_bottom_mm = 18,
+            margin_left_mm = 15
+         WHERE page_size_preset = 'classic'
+            OR page_size_preset IS NULL
+            OR page_size_preset = ''",
+        [],
+    )?;
+    conn.execute(
+        "DELETE FROM content_block WHERE chapter_id IN (
+            SELECT id FROM (
+              SELECT child.id FROM chapter child
+              JOIN chapter parent ON parent.id = child.parent_id
+              WHERE child.title IN ('Önsöz', 'Giriş', 'İçindekiler')
+                AND parent.title NOT IN ('Kapak', 'Önsöz', 'Giriş', 'İçindekiler')
+            )
+         )",
+        [],
+    )?;
+    conn.execute(
+        "DELETE FROM chapter WHERE id IN (
+            SELECT id FROM (
+              SELECT child.id FROM chapter child
+              JOIN chapter parent ON parent.id = child.parent_id
+              WHERE child.title IN ('Önsöz', 'Giriş', 'İçindekiler')
+                AND parent.title NOT IN ('Kapak', 'Önsöz', 'Giriş', 'İçindekiler')
+            )
+         )",
+        [],
+    )?;
+    ensure_migration(conn, 9)?;
     Ok(())
 }

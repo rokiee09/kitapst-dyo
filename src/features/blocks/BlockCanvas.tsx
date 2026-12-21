@@ -23,7 +23,7 @@ import {
   type FitResult,
 } from "@/features/blocks/pageFit";
 import { PageStructurePicker } from "@/features/templates/PageStructurePicker";
-import { isFree } from "@/features/blocks/blockStyle";
+import { freeBlocksOnPage, isFree } from "@/features/blocks/blockStyle";
 import { handlePageDrop, handlePagePaste } from "@/features/blocks/pageMediaInput";
 import { useEditorStore } from "@/stores/editorStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
@@ -171,7 +171,7 @@ export function BlockCanvas({
   const pageNumberBase = chapterPageNumber(chapters, selectedChapterId, book?.pageNumberStart ?? 1);
 
   const blockList = (ids: string[]) => (
-    <div className="space-y-4" data-flow-stack="">
+    <div className="flex flex-col" data-flow-stack="">
       {ids.map((id) => {
         const block = flowById.get(id);
         if (!block) return null;
@@ -221,13 +221,11 @@ export function BlockCanvas({
                   <p className="text-sm text-[#5b6578]">Bu bölümde henüz içerik yok.</p>
                 ) : null}
                 {blockList(ids)}
-                {index === 0
-                  ? freeBlocks.map((block) => (
-                      <BlockWrapper key={block.id} block={block} editable={editable}>
-                        <BlockView block={block} editable={editable} />
-                      </BlockWrapper>
-                    ))
-                  : null}
+                {freeBlocksOnPage(freeBlocks, index).map((block) => (
+                  <BlockWrapper key={block.id} block={block} editable={editable}>
+                    <BlockView block={block} editable={editable} />
+                  </BlockWrapper>
+                ))}
               </>
             );
             if (!useSheet) {
@@ -256,6 +254,7 @@ export function BlockCanvas({
                 showGuide
                 style={paperStyle}
                 footer={footer}
+                pageIndex={index}
               >
                 {body}
               </BookSheet>

@@ -4,7 +4,7 @@ import { readDocxMeta, type DocxImageMeta, type DocxMeta, type DocxTableMeta } f
 import { readWordLayout } from "@/features/import/wordLayout";
 import { paginateDrafts } from "@/features/import/paginateDrafts";
 import { defaultMediaStyle } from "@/features/blocks/mediaLayout";
-import type { PageBookFields } from "@/page/pageSpec";
+import { pagePixels, resolvePageSpec, type PageBookFields } from "@/page/pageSpec";
 import type { BlockStyle } from "@/types/domain";
 
 export type DocxPageMode = "adapt" | "reflow";
@@ -19,14 +19,15 @@ export async function draftsFromDocx(
   bytes: Uint8Array,
   options?: { book?: PageBookFields | null; paginate?: boolean },
 ): Promise<DraftBlock[]> {
-  const imported = await importDocx(bytes);
+  const imported = await importDocx(bytes, options?.book);
   const drafts = options?.paginate === false ? imported.drafts : paginateDrafts(imported.drafts, options?.book);
   return drafts;
 }
 
-export async function importDocx(bytes: Uint8Array): Promise<DocxImportResult> {
+export async function importDocx(bytes: Uint8Array, book?: PageBookFields | null): Promise<DocxImportResult> {
   const meta = await readDocxMeta(bytes);
   const layout = await readWordLayout(bytes);
+  const contentWidth = pagePixels(resolvePageSpec(book)).contentWidth;
   const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   let imageCursor = 0;
   const result = await mammoth.convertToHtml(
@@ -52,13 +53,24 @@ export async function importDocx(bytes: Uint8Array): Promise<DocxImportResult> {
       }),
     },
   );
-  let drafts = htmlToDraftBlocks(result.value);
-  drafts = enrichImages(drafts, meta.images);
+  let drafts = htmlToDraftBlocks(result.value, contentWidth);
+  drafts = enrichImages(drafts, meta.images, contentWidth);
   drafts = enrichTables(drafts, meta.tables);
+  drafts = collapseDuplicatePageBreaks(drafts);
   return { html: result.value, drafts, meta };
 }
 
-function enrichImages(drafts: DraftBlock[], images: DocxImageMeta[]): DraftBlock[] {
+function collapseDuplicatePageBreaks(drafts: DraftBlock[]): DraftBlock[] {
+  const out: DraftBlock[] = [];
+  for (const draft of drafts) {
+    if (draft.type === "pageBreak" && out[out.length - 1]?.type === "pageBreak") continue;
+    out.push(draft);
+  }
+  while (out[0]?.type === "pageBreak") out.shift();
+  return out;
+}
+
+function enrichImages(drafts: DraftBlock[], images: DocxImageMeta[], contentWidth: number): DraftBlock[] {
   let index = 0;
   return drafts.map((draft) => {
     if (draft.type !== "image") return draft;
@@ -66,8 +78,7 @@ function enrichImages(drafts: DraftBlock[], images: DocxImageMeta[]): DraftBlock
     index += 1;
     if (!info) return draft;
     const data = { ...(draft.data as Record<string, unknown>) };
-    const pageWidthGuess = 600;
-    const widthPct = Math.min(100, Math.max(8, Math.round((info.widthPx / pageWidthGuess) * 100)));
+    const widthPct = Math.min(100, Math.max(8, Math.round((info.widthPx / Math.max(contentWidth, 1)) * 100)));
     data.width = widthPct;
     data.widthPx = info.widthPx;
     data.heightPx = info.heightPx;

@@ -109,7 +109,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         stats: snapshot.stats,
         selectedChapterId: snapshot.selectedChapterId,
       });
-      return snapshot;
+      const { ensureBookOutline } = await import("@/features/chapters/bookOutline");
+      await ensureBookOutline();
+      return {
+        ...snapshot,
+        chapters: get().chapters,
+        selectedChapterId: get().selectedChapterId,
+      };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Çalışma alanı yüklenemedi.";
       set({ loading: false, error: message });
@@ -131,10 +137,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const chapter = await chapterService.create({
         bookId: book.id,
         parentId,
-        title: options?.title?.trim() || (parentId ? "Yeni Alt Bölüm" : "Yeni Bölüm"),
+        title: options?.title?.trim() || (parentId ? "Sayfa" : "Yeni Bölüm"),
         templateId: options?.templateId ?? null,
       });
-      // Önsöz / Giriş / İçindekiler otomatik eklendiği için tüm ağacı yenile.
+      if (!parentId && !options?.templateId) {
+        const { ensureBookOutline } = await import("@/features/chapters/bookOutline");
+        await ensureBookOutline();
+      }
+      await chapterService.setActive(chapter.id);
       const snapshot = await projectService.getWorkspace();
       set({
         chapters: snapshot.chapters,

@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ChevronUp,
   GripVertical,
+  Plus,
   Search,
   Trash2,
 } from "lucide-react";
@@ -24,9 +25,22 @@ import { useWorkspaceStore } from "@/stores/workspaceStore";
 import {
   buildChapterTree,
   displayChapterLabel,
+  frontMatterLabel,
   isFrontMatterTitle,
+  splitBookTree,
   type ChapterNode,
 } from "@/utils/chapterTree";
+import {
+  addPageUnderChapter,
+  addRootFrontMatter,
+  chapterHasFrontMatter,
+  ensureBookOutline,
+  frontMatterSources,
+  missingRootFrontMatter,
+  setAutoFrontMatterOnFirstChapter,
+  shareFrontMatterWithChapter,
+  unshareFrontMatterWithChapter,
+} from "@/features/chapters/bookOutline";
 import { mergeBookExtras } from "@/book/textStyles";
 import { PageSheetNav } from "@/features/chapters/PageSheetNav";
 
@@ -36,15 +50,33 @@ export function ChapterTree() {
   const selectedChapterId = useWorkspaceStore((state) => state.selectedChapterId);
   const [query, setQuery] = useState("");
   const tree = useMemo(() => filterChapterTree(buildChapterTree(chapters), query), [chapters, query]);
-  const frontMatterLocked = useMemo(
-    () => mergeBookExtras(JSON.parse(book?.bookExtrasJson || "{}")).frontMatterLocked,
-    [book?.bookExtrasJson],
-  );
+  const grouped = useMemo(() => splitBookTree(tree), [tree]);
+  const extras = useMemo(() => mergeBookExtras(JSON.parse(book?.bookExtrasJson || "{}")), [book?.bookExtrasJson]);
+  const frontMatterLocked = extras.frontMatterLocked;
+  const missingFront = useMemo(() => missingRootFrontMatter(chapters), [chapters]);
+  const sharedSources = useMemo(() => frontMatterSources(chapters), [chapters]);
 
   return (
     <div className="flex h-full flex-col bg-[#0c1829]">
       <div className="flex items-center gap-2 px-3 py-2">
         <h2 className="flex-1 text-xs font-semibold tracking-wide text-[#8aa0b8]">{tr.chapter.title}</h2>
+        <button
+          type="button"
+          className="inline-flex h-7 items-center gap-1 rounded-md bg-blue-600 px-2 text-[11px] text-white hover:bg-blue-500"
+          onClick={() => {
+            void (async () => {
+              await ensureBookOutline();
+              const chapter = await useWorkspaceStore.getState().createChapter(null);
+              if (!chapter) return;
+              const blocks = await useWorkspaceStore.getState().selectChapter(chapter.id);
+              useEditorStore.getState().setBlocks(blocks);
+              useUiStore.getState().setView("book");
+            })();
+          }}
+        >
+          <Plus size={12} />
+          Bölüm ekle
+        </button>
       </div>
       <div className="px-3 pb-2">
         <div className="relative">
@@ -61,22 +93,83 @@ export function ChapterTree() {
         </p>
         {frontMatterLocked ? (
           <p className="mt-1 text-[10px] leading-snug text-amber-400/90">
-            Ön bölümler kilitli; Kapak, Önsöz, İçindekiler ve Giriş sırası değiştirilemez.
+            Sıra: Önsöz, İçerik, Giriş. Bölümün altına sayfa eklenir.
           </p>
         ) : null}
+        {missingFront.length > 0 ? (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {missingFront.map((page) => (
+              <button
+                key={page.title}
+                type="button"
+                className="rounded-md border border-[#2a4568] px-1.5 py-0.5 text-[10px] text-[#9ec0ea] hover:border-blue-400 hover:text-white"
+                onClick={() => {
+                  void (async () => {
+                    const created = await addRootFrontMatter(page.title);
+                    if (!created) return;
+                    const blocks = await useWorkspaceStore.getState().selectChapter(created.id);
+                    useEditorStore.getState().setBlocks(blocks);
+                    useUiStore.getState().setView("book");
+                  })();
+                }}
+              >
+                + {page.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <label className="mt-2 flex items-start gap-1.5 text-[10px] leading-snug text-[#8aa0b8]">
+          <input
+            type="checkbox"
+            className="mt-0.5 accent-blue-600"
+            checked={extras.autoFrontMatterOnFirstChapter}
+            onChange={(event) => {
+              void setAutoFrontMatterOnFirstChapter(event.target.checked);
+            }}
+          />
+          İlk bölüme otomatik ekle
+        </label>
       </div>
       <div className="app-scroll flex-1 overflow-auto px-1 pb-3">
         {tree.length === 0 ? (
           <p className="px-3 text-xs text-[#8aa0b8]">{tr.chapter.empty}</p>
         ) : (
-          <ChapterSiblingList
-            nodes={tree}
-            parentId={null}
-            depth={0}
-            selectedId={selectedChapterId}
-            allowDrag={!query.trim()}
-            frontMatterLocked={frontMatterLocked}
-          />
+          <>
+            {grouped.front.length > 0 || missingFront.length > 0 ? (
+              <>
+                <p className="px-3 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-[#6f849e]">
+                  Kitap başı
+                </p>
+                <ChapterSiblingList
+                  nodes={grouped.front}
+                  parentId={null}
+                  depth={0}
+                  selectedId={selectedChapterId}
+                  allowDrag={!query.trim()}
+                  frontMatterLocked={frontMatterLocked}
+                  rootGroup="front"
+                />
+              </>
+            ) : null}
+            {grouped.body.length > 0 ? (
+              <>
+                <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-[#6f849e]">
+                  Bölümler
+                </p>
+                <ChapterSiblingList
+                  nodes={grouped.body}
+                  parentId={null}
+                  depth={0}
+                  selectedId={selectedChapterId}
+                  allowDrag={!query.trim()}
+                  frontMatterLocked={frontMatterLocked}
+                  rootGroup="body"
+                  sharedChapterIds={extras.sharedFrontMatterChapterIds}
+                  sharedSources={sharedSources}
+                />
+              </>
+            ) : null}
+          </>
         )}
       </div>
       <PageSheetNav />
@@ -103,6 +196,9 @@ function ChapterSiblingList({
   selectedId,
   allowDrag,
   frontMatterLocked,
+  rootGroup,
+  sharedChapterIds,
+  sharedSources,
 }: {
   nodes: ChapterNode[];
   parentId: string | null;
@@ -110,8 +206,12 @@ function ChapterSiblingList({
   selectedId: string | null;
   allowDrag: boolean;
   frontMatterLocked: boolean;
+  rootGroup?: "front" | "body";
+  sharedChapterIds?: string[];
+  sharedSources?: ReturnType<typeof frontMatterSources>;
 }) {
   const reorderChapters = useWorkspaceStore((state) => state.reorderChapters);
+  const chapters = useWorkspaceStore((state) => state.chapters);
   const [dragId, setDragId] = useState<string | null>(null);
   const frontCount =
     parentId === null && frontMatterLocked
@@ -145,6 +245,8 @@ function ChapterSiblingList({
             )
           }
           dragging={dragId === node.id}
+          sharedChapterIds={sharedChapterIds}
+          sharedSources={sharedSources}
           onDragStart={() => setDragId(node.id)}
           onDragEnd={() => setDragId(null)}
           onDrop={() => {
@@ -169,7 +271,14 @@ function ChapterSiblingList({
                 return;
               }
             }
-            void reorderChapters(parentId, ids);
+            if (parentId === null && rootGroup) {
+              const roots = chapters.filter((chapter) => !chapter.parentId).sort((a, b) => a.order - b.order);
+              const frontIds = roots.filter((chapter) => isFrontMatterTitle(chapter.title)).map((chapter) => chapter.id);
+              const bodyIds = roots.filter((chapter) => !isFrontMatterTitle(chapter.title)).map((chapter) => chapter.id);
+              void reorderChapters(parentId, rootGroup === "front" ? [...ids, ...bodyIds] : [...frontIds, ...ids]);
+            } else {
+              void reorderChapters(parentId, ids);
+            }
             setDragId(null);
           }}
         />
@@ -187,6 +296,8 @@ function ChapterTreeItem({
   canMoveUp,
   canMoveDown,
   dragging,
+  sharedChapterIds,
+  sharedSources,
   onDragStart,
   onDragEnd,
   onDrop,
@@ -199,6 +310,8 @@ function ChapterTreeItem({
   canMoveUp: boolean;
   canMoveDown: boolean;
   dragging: boolean;
+  sharedChapterIds?: string[];
+  sharedSources?: ReturnType<typeof frontMatterSources>;
   onDragStart: () => void;
   onDragEnd: () => void;
   onDrop: () => void;
@@ -206,7 +319,7 @@ function ChapterTreeItem({
   const collapsed = useUiStore((state) => state.collapsedChapterIds.includes(node.id));
   const toggleCollapsed = useUiStore((state) => state.toggleChapterCollapsed);
   const selectedChapterId = useWorkspaceStore((state) => state.selectedChapterId);
-  const createChapter = useWorkspaceStore((state) => state.createChapter);
+  const chapters = useWorkspaceStore((state) => state.chapters);
   const renameChapter = useWorkspaceStore((state) => state.renameChapter);
   const deleteChapter = useWorkspaceStore((state) => state.deleteChapter);
   const duplicateChapter = useWorkspaceStore((state) => state.duplicateChapter);
@@ -220,6 +333,9 @@ function ChapterTreeItem({
   const [confirming, setConfirming] = useState(false);
   const selected = selectedId === node.id;
   const frontMatter = isFrontMatterTitle(node.title);
+  const ownsFrontMatter = chapterHasFrontMatter(chapters, node.id);
+  const sharingFrontMatter = Boolean(sharedChapterIds?.includes(node.id));
+  const canShareFrontMatter = !frontMatter && !node.parentId && !ownsFrontMatter;
 
   useEffect(() => {
     if (!renaming) setDraft(node.title);
@@ -365,7 +481,7 @@ function ChapterTreeItem({
                 }}
               >
                 {frontMatter || !node.number
-                  ? node.title
+                  ? frontMatterLabel(node.title)
                   : node.title.trim().startsWith("Sayfa ")
                     ? `Sayfa ${node.number}`
                     : node.title}
@@ -407,6 +523,46 @@ function ChapterTreeItem({
               >
                 <ChevronDown size={12} />
               </button>
+              {canShareFrontMatter ? (
+                <button
+                  type="button"
+                  className={cn(
+                    "flex h-6 items-center rounded px-1 text-[10px] text-[#8aa0bd] hover:bg-[#1c314c] hover:text-white",
+                    selected && "text-white/90 hover:bg-white/15",
+                  )}
+                  title={sharingFrontMatter ? "Paylaşımı kaldır" : "Önsöz, içerik ve girişi bu bölümle paylaş"}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void (sharingFrontMatter
+                      ? unshareFrontMatterWithChapter(node.id)
+                      : shareFrontMatterWithChapter(node.id));
+                  }}
+                >
+                  {sharingFrontMatter ? "Kaldır" : "Paylaş"}
+                </button>
+              ) : null}
+              {!frontMatter && !node.parentId ? (
+                <button
+                  type="button"
+                  className={cn(
+                    "flex h-6 items-center gap-0.5 rounded px-1 text-[10px] text-[#8aa0bd] hover:bg-[#1c314c] hover:text-white",
+                    selected && "text-white/90 hover:bg-white/15",
+                  )}
+                  title="Bu bölümün altına sayfa ekle"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void (async () => {
+                      const created = await addPageUnderChapter(node.id);
+                      if (!created) return;
+                      useEditorStore.getState().setBlocks(created.blocks);
+                      useUiStore.getState().setView("book");
+                    })();
+                  }}
+                >
+                  <Plus size={11} />
+                  Sayfa
+                </button>
+              ) : null}
               {renaming ? null : (
                 <button
                   type="button"
@@ -428,16 +584,31 @@ function ChapterTreeItem({
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent>
-          <ContextMenuItem
-            onSelect={() => {
-              void (async () => {
-                const chapter = await createChapter(node.id);
-                if (chapter) await activate(chapter.id);
-              })();
-            }}
-          >
-            {tr.chapter.newChild}
-          </ContextMenuItem>
+          {!frontMatter ? (
+            <ContextMenuItem
+              onSelect={() => {
+                void (async () => {
+                  const created = await addPageUnderChapter(node.parentId ?? node.id);
+                  if (created) {
+                    useEditorStore.getState().setBlocks(created.blocks);
+                  }
+                })();
+              }}
+            >
+              Sayfa ekle
+            </ContextMenuItem>
+          ) : null}
+          {canShareFrontMatter ? (
+            <ContextMenuItem
+              onSelect={() => {
+                void (sharingFrontMatter
+                  ? unshareFrontMatterWithChapter(node.id)
+                  : shareFrontMatterWithChapter(node.id));
+              }}
+            >
+              {sharingFrontMatter ? "Paylaşımı kaldır" : "Önsöz, içerik, girişi paylaş"}
+            </ContextMenuItem>
+          ) : null}
           <ContextMenuItem
             onSelect={() => {
               setDraft(node.title);
@@ -497,6 +668,22 @@ function ChapterTreeItem({
           frontMatterLocked={false}
         />
       ) : null}
+      {sharingFrontMatter && sharedSources && sharedSources.length > 0
+        ? sharedSources.map((source) => (
+            <button
+              key={`${node.id}-${source.id}`}
+              type="button"
+              className={cn(
+                "flex w-full items-center rounded-md py-1 pr-1 text-left text-[12px] text-[#9ec0ea] hover:bg-[#152844]",
+                selectedChapterId === source.id && "bg-blue-600 text-white",
+              )}
+              style={{ paddingLeft: 22 + depth * 14 }}
+              onClick={() => void activate(source.id)}
+            >
+              {frontMatterLabel(source.title)} · paylaşılan
+            </button>
+          ))
+        : null}
     </div>
   );
 }

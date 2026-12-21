@@ -4,8 +4,8 @@ import { runBookExport } from "@/features/export/runExport";
 import { folderService } from "@/services";
 
 const FORMATS = [
-  { id: "epub", title: tr.export.epub, enabled: true, note: "Gerçek EPUB 3 dosyası üretir." },
-  { id: "pdf", title: tr.export.pdf, enabled: true, note: "Uygulamadaki sayfa boyutu ve sayısı ile PDF üretir. QR kodlar da basılır." },
+  { id: "epub", title: tr.export.epub, enabled: true, note: "Gerçek EPUB 3 dosyası üretir. Yazı stilleri ve görseller korunur." },
+  { id: "pdf", title: tr.export.pdf, enabled: true, note: "Uygulamadaki 16×21 sayfa düzenine göre basılır. Tarayıcıda yazdırılabilir HTML iner." },
   {
     id: "printPdf",
     title: "Baskı PDF’i",

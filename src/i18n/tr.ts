@@ -21,7 +21,7 @@ export const tr = {
   chapter: {
     title: "Bölümler",
     new: "Yeni Bölüm",
-    newChild: "Alt Bölüm",
+    newChild: "Sayfa ekle",
     rename: "Yeniden Adlandır",
     remove: "Sil",
     duplicate: "Çoğalt",

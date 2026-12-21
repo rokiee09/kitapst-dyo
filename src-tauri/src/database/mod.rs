@@ -85,13 +85,13 @@ pub fn map_book(row: &rusqlite::Row<'_>) -> rusqlite::Result<Book> {
         page_number_align: row.get(14).unwrap_or_else(|_| "center".to_string()),
         page_number_start: row.get(15).unwrap_or(1),
         line_height: row.get(16).unwrap_or(1.15),
-        page_size_preset: row.get(17).unwrap_or_else(|_| "classic".to_string()),
-        page_width_mm: row.get(18).unwrap_or(760.0 * 25.4 / 96.0),
-        page_height_mm: row.get(19).unwrap_or(920.0 * 25.4 / 96.0),
-        margin_top_mm: row.get(20).unwrap_or(56.0 * 25.4 / 96.0),
-        margin_right_mm: row.get(21).unwrap_or(64.0 * 25.4 / 96.0),
-        margin_bottom_mm: row.get(22).unwrap_or(96.0 * 25.4 / 96.0),
-        margin_left_mm: row.get(23).unwrap_or(64.0 * 25.4 / 96.0),
+        page_size_preset: row.get(17).unwrap_or_else(|_| "book1621".to_string()),
+        page_width_mm: row.get(18).unwrap_or(160.0),
+        page_height_mm: row.get(19).unwrap_or(210.0),
+        margin_top_mm: row.get(20).unwrap_or(15.0),
+        margin_right_mm: row.get(21).unwrap_or(15.0),
+        margin_bottom_mm: row.get(22).unwrap_or(18.0),
+        margin_left_mm: row.get(23).unwrap_or(15.0),
         book_extras_json: row.get(24).unwrap_or_else(|_| "{}".to_string()),
         created_at: row.get(25)?,
         updated_at: row.get(26)?,
@@ -391,7 +391,7 @@ fn list_sibling_rows(
 }
 
 pub fn is_front_matter_title(title: &str) -> bool {
-    matches!(title, "Kapak" | "Önsöz" | "Giriş" | "İçindekiler")
+    matches!(title, "Kapak" | "Önsöz" | "Giriş" | "İçindekiler" | "İçerik" | "Fihrist")
 }
 
 fn is_front_matter_title_query(

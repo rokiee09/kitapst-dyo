@@ -113,6 +113,8 @@ export interface BookExtras {
   coverTheme: CoverThemeId;
   bleedMm: number;
   frontMatterLocked: boolean;
+  autoFrontMatterOnFirstChapter: boolean;
+  sharedFrontMatterChapterIds: string[];
 }
 
 export function defaultBookExtras(): BookExtras {
@@ -121,6 +123,8 @@ export function defaultBookExtras(): BookExtras {
     coverTheme: "classic",
     bleedMm: 3,
     frontMatterLocked: true,
+    autoFrontMatterOnFirstChapter: false,
+    sharedFrontMatterChapterIds: [],
   };
 }
 
@@ -140,6 +144,14 @@ export function mergeBookExtras(raw: unknown): BookExtras {
   }
   if (typeof obj.bleedMm === "number") base.bleedMm = Math.min(10, Math.max(0, obj.bleedMm));
   if (typeof obj.frontMatterLocked === "boolean") base.frontMatterLocked = obj.frontMatterLocked;
+  if (typeof obj.autoFrontMatterOnFirstChapter === "boolean") {
+    base.autoFrontMatterOnFirstChapter = obj.autoFrontMatterOnFirstChapter;
+  }
+  if (Array.isArray(obj.sharedFrontMatterChapterIds)) {
+    base.sharedFrontMatterChapterIds = obj.sharedFrontMatterChapterIds.filter(
+      (item): item is string => typeof item === "string" && item.trim().length > 0,
+    );
+  }
   return base;
 }
 

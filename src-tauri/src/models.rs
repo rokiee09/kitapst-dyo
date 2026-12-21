@@ -87,31 +87,31 @@ fn default_font_family() -> String {
 }
 
 fn default_page_size_preset() -> String {
-    "classic".to_string()
+    "book1621".to_string()
 }
 
 fn default_page_width_mm() -> f64 {
-    760.0 * 25.4 / 96.0
+    160.0
 }
 
 fn default_page_height_mm() -> f64 {
-    920.0 * 25.4 / 96.0
+    210.0
 }
 
 fn default_margin_top_mm() -> f64 {
-    56.0 * 25.4 / 96.0
+    15.0
 }
 
 fn default_margin_right_mm() -> f64 {
-    64.0 * 25.4 / 96.0
+    15.0
 }
 
 fn default_margin_bottom_mm() -> f64 {
-    96.0 * 25.4 / 96.0
+    18.0
 }
 
 fn default_margin_left_mm() -> f64 {
-    64.0 * 25.4 / 96.0
+    15.0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

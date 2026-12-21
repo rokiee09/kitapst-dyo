@@ -133,16 +133,21 @@ export function BlockWrapper({ block, children, editable, pageFit }: BlockWrappe
     const origW = orig.width ?? 88;
 
     function onMove(moveEvent: PointerEvent) {
-      const rect = surface.getBoundingClientRect();
-      const dx = ((moveEvent.clientX - startX) / Math.max(rect.width, 1)) * 100;
-      const dy = ((moveEvent.clientY - startY) / Math.max(rect.height, 1)) * 100;
-      const snapped = snapGuides(origX + dx, origY + dy, origW);
+      const hover = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY)?.closest(".book-page") ?? surface;
+      const rect = hover.getBoundingClientRect();
+      const pageIndex = Number((hover as HTMLElement).dataset.pageIndex ?? 0) || 0;
+      const samePage = hover === surface;
+      const dx = samePage ? ((moveEvent.clientX - startX) / Math.max(rect.width, 1)) * 100 : 0;
+      const dy = samePage ? ((moveEvent.clientY - startY) / Math.max(rect.height, 1)) * 100 : 0;
+      const nextX = samePage ? origX + dx : ((moveEvent.clientX - rect.left) / Math.max(rect.width, 1)) * 100 - origW / 2;
+      const nextY = samePage ? origY + dy : ((moveEvent.clientY - rect.top) / Math.max(rect.height, 1)) * 100;
+      const snapped = snapGuides(nextX, nextY, origW);
       const boxed = clampBox(snapped.x, snapped.y, origW);
       const styleNow = currentStyle();
       useEditorStore.getState().updateBlockLocal(block.id, {
-        style: withMm(styleNow, boxed),
+        style: { ...withMm(styleNow, boxed), pageIndex },
       });
-      setGuides({ ...snapped.guides, page: surface });
+      setGuides({ ...snapped.guides, page: hover });
     }
 
     function onUp() {
@@ -254,7 +259,7 @@ export function BlockWrapper({ block, children, editable, pageFit }: BlockWrappe
       id={`block-${block.id}`}
       data-block-id={block.id}
       className={cn(
-        "group relative rounded-md px-2",
+        "group relative rounded-md px-0",
         block.style.marginTop != null || block.style.marginBottom != null ? "py-0" : "py-1",
         selected && !free && "ring-2 ring-blue-500",
         pageFit && !selected && "ring-1 ring-amber-400",

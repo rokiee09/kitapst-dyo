@@ -41,6 +41,8 @@ interface StyleTable {
 
 interface ParagraphExtra {
   spacing?: Spacing;
+  pageBreakBefore?: boolean;
+  renderedBreak?: boolean;
 }
 
 interface WordNode {
@@ -248,11 +250,14 @@ export async function readWordLayout(bytes: Uint8Array): Promise<WordLayout> {
       return [{ ...paragraph, children }];
     }
     const hasPage = groups.some((group) => group === "PAGE");
+    const leadBreak = Boolean(extra?.pageBreakBefore || extra?.renderedBreak);
     if (!hasPage) {
       const only = groups[0];
-      return [styleParagraph(paragraph, Array.isArray(only) ? only : [], extra, resolved)];
+      const styled = styleParagraph(paragraph, Array.isArray(only) ? only : [], extra, resolved);
+      return leadBreak ? [pageBreakParagraph(), styled] : [styled];
     }
     const out: WordNode[] = [];
+    if (leadBreak) out.push(pageBreakParagraph());
     for (const group of groups) {
       if (group === "PAGE") out.push(pageBreakParagraph());
       else out.push(styleParagraph(paragraph, group, extra, resolved));
@@ -463,15 +468,22 @@ function parseExtras(xml: string): ParagraphExtra[] {
   const doc = parseXml(xml);
   if (!doc) return [];
   return allDesc(doc, "p").map((paragraph) => {
-    const spacingEl = firstChild(firstChild(paragraph, "pPr"), "spacing");
-    if (!spacingEl) return {};
+    const pPr = firstChild(paragraph, "pPr");
+    const spacingEl = firstChild(pPr, "spacing");
+    const pageBreakBefore = Boolean(firstChild(pPr, "pageBreakBefore"));
+    const renderedBreak = allDesc(paragraph, "lastRenderedPageBreak").length > 0;
+    if (!spacingEl && !pageBreakBefore && !renderedBreak) return {};
     return {
-      spacing: {
-        before: num(attr(spacingEl, "before")),
-        after: num(attr(spacingEl, "after")),
-        line: num(attr(spacingEl, "line")),
-        lineRule: attr(spacingEl, "lineRule"),
-      },
+      spacing: spacingEl
+        ? {
+            before: num(attr(spacingEl, "before")),
+            after: num(attr(spacingEl, "after")),
+            line: num(attr(spacingEl, "line")),
+            lineRule: attr(spacingEl, "lineRule"),
+          }
+        : undefined,
+      pageBreakBefore: pageBreakBefore || undefined,
+      renderedBreak: renderedBreak || undefined,
     };
   });
 }

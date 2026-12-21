@@ -7,7 +7,7 @@ export const MM_PER_INCH = 25.4;
 /** 96 dpi'de 1 mm ≈ 3,7795 px */
 export const MM_TO_PX = CSS_DPI / MM_PER_INCH;
 
-export type PageSizePreset = "classic" | "a4" | "a5" | "book1724" | "custom";
+export type PageSizePreset = "classic" | "a4" | "a5" | "book1724" | "book1621" | "custom";
 
 export interface PageMarginsMm {
   top: number;
@@ -57,6 +57,16 @@ export const CLASSIC_PAGE: PageSpec = {
   },
 };
 
+/** Gerçek kitap: 16×21 cm, cilt tarafından 1,5 cm iç boşluk. */
+export const BOOK_1621_PAGE: PageSpec = {
+  preset: "book1621",
+  widthMm: 160,
+  heightMm: 210,
+  margins: { top: 15, right: 15, bottom: 18, left: 15 },
+};
+
+export const DEFAULT_PAGE = BOOK_1621_PAGE;
+
 export const PAGE_PRESETS: Record<Exclude<PageSizePreset, "custom">, PageSpec> = {
   classic: CLASSIC_PAGE,
   a4: {
@@ -77,15 +87,40 @@ export const PAGE_PRESETS: Record<Exclude<PageSizePreset, "custom">, PageSpec> =
     heightMm: 240,
     margins: { top: 18, right: 18, bottom: 22, left: 18 },
   },
+  book1621: BOOK_1621_PAGE,
 };
 
 export const PAGE_PRESET_OPTIONS: { id: PageSizePreset; label: string }[] = [
+  { id: "book1621", label: "Kitap 16×21 cm" },
   { id: "classic", label: "Klasik (760×920 px)" },
   { id: "a4", label: "A4 (210×297 mm)" },
   { id: "a5", label: "A5 (148×210 mm)" },
   { id: "book1724", label: "Kitap 17×24 cm" },
   { id: "custom", label: "Özel (mm)" },
 ];
+
+export function bookPageFields(spec: PageSpec = DEFAULT_PAGE) {
+  return {
+    pageSizePreset: spec.preset,
+    pageWidthMm: spec.widthMm,
+    pageHeightMm: spec.heightMm,
+    marginTopMm: spec.margins.top,
+    marginRightMm: spec.margins.right,
+    marginBottomMm: spec.margins.bottom,
+    marginLeftMm: spec.margins.left,
+  };
+}
+
+export function isLegacyClassicPage(book?: PageBookFields | null): boolean {
+  const preset = book?.pageSizePreset;
+  if (preset && preset !== "classic") return false;
+  const width = book?.pageWidthMm;
+  const height = book?.pageHeightMm;
+  if (typeof width === "number" && typeof height === "number") {
+    return Math.abs(width - CLASSIC_PAGE.widthMm) < 0.6 && Math.abs(height - CLASSIC_PAGE.heightMm) < 0.6;
+  }
+  return !preset || preset === "classic";
+}
 
 export function mmToPx(mm: number): number {
   return mm * MM_TO_PX;
@@ -100,15 +135,22 @@ export function roundPx(mm: number): number {
 }
 
 export function normalizePreset(value: string | null | undefined): PageSizePreset {
-  if (value === "a4" || value === "a5" || value === "book1724" || value === "custom" || value === "classic") {
+  if (
+    value === "a4" ||
+    value === "a5" ||
+    value === "book1724" ||
+    value === "book1621" ||
+    value === "custom" ||
+    value === "classic"
+  ) {
     return value;
   }
-  return "classic";
+  return "book1621";
 }
 
 export function resolvePageSpec(book?: PageBookFields | null): PageSpec {
   const preset = normalizePreset(book?.pageSizePreset);
-  const base = preset === "custom" ? CLASSIC_PAGE : (PAGE_PRESETS[preset] ?? CLASSIC_PAGE);
+  const base = preset === "custom" ? DEFAULT_PAGE : (PAGE_PRESETS[preset] ?? DEFAULT_PAGE);
   return {
     preset,
     widthMm: clamp(num(book?.pageWidthMm, base.widthMm), 80, 400),
@@ -174,8 +216,8 @@ export function buildSheetCss(spec: PageSpec, mode: "html" | "pdf"): string {
   if (mode === "pdf") {
     return [
       `@page{size:${fmt(spec.widthMm)}mm ${fmt(spec.heightMm)}mm;margin:0}`,
-      `html,body{margin:0;padding:0;width:${fmt(px.width)}px;height:${fmt(px.height)}px;background:#fff;color:#152033;-webkit-print-color-adjust:exact;print-color-adjust:exact}`,
-      `.sheet{width:${fmt(px.width)}px;height:${fmt(px.height)}px;max-height:${fmt(px.height)}px;box-sizing:border-box;padding:${pad};overflow:hidden;page-break-after:always;page-break-inside:avoid;break-after:page;break-inside:avoid;position:relative}`,
+      `html,body{margin:0;padding:0;width:${fmt(px.width)}px;height:auto;background:#fff;color:#152033;-webkit-print-color-adjust:exact;print-color-adjust:exact}`,
+      `.sheet{width:${fmt(px.width)}px;min-height:${fmt(px.height)}px;height:auto;box-sizing:border-box;padding:${pad};overflow:visible;page-break-after:always;break-after:page;position:relative}`,
       `.sheet:last-child{page-break-after:auto;break-after:auto}`,
       `.page-num{position:absolute;bottom:${fmt(Math.max(8, px.paddingBottom * 0.35))}px;left:${fmt(px.paddingLeft)}px;right:${fmt(px.paddingRight)}px;font-size:12px;letter-spacing:.08em;opacity:.7}`,
     ].join("");

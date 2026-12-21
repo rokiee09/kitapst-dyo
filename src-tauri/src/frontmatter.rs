@@ -87,7 +87,7 @@ pub fn seed_book_front_matter(conn: &Connection, book_id: &str) -> Result<String
 pub fn refresh_book_toc(conn: &Connection, book_id: &str) -> Result<(), AppError> {
     let toc_id: Option<String> = conn
         .query_row(
-            "SELECT id FROM chapter WHERE book_id = ?1 AND parent_id IS NULL AND title = 'İçindekiler' LIMIT 1",
+            "SELECT id FROM chapter WHERE book_id = ?1 AND parent_id IS NULL AND title IN ('İçindekiler', 'İçerik') LIMIT 1",
             [book_id],
             |row| row.get(0),
         )
@@ -101,7 +101,7 @@ pub fn refresh_book_toc(conn: &Connection, book_id: &str) -> Result<(), AppError
 pub fn refresh_chapter_toc(conn: &Connection, book_id: &str, parent_id: &str) -> Result<(), AppError> {
     let toc_id: Option<String> = conn
         .query_row(
-            "SELECT id FROM chapter WHERE book_id = ?1 AND parent_id = ?2 AND title = 'İçindekiler' LIMIT 1",
+            "SELECT id FROM chapter WHERE book_id = ?1 AND parent_id = ?2 AND title IN ('İçindekiler', 'İçerik') LIMIT 1",
             params![book_id, parent_id],
             |row| row.get(0),
         )
@@ -128,13 +128,13 @@ fn write_toc_list(
             match parent_id {
                 Some(parent) => {
                     chapter.parent_id.as_deref() == Some(parent)
-                        && !matches!(chapter.title.as_str(), "Önsöz" | "Giriş" | "İçindekiler")
+                        && !matches!(chapter.title.as_str(), "Önsöz" | "Giriş" | "İçindekiler" | "İçerik")
                 }
                 None => {
                     chapter.parent_id.is_none()
                         && !matches!(
                             chapter.title.as_str(),
-                            "Kapak" | "Önsöz" | "Giriş" | "İçindekiler"
+                            "Kapak" | "Önsöz" | "Giriş" | "İçindekiler" | "İçerik" | "Fihrist"
                         )
                 }
             }

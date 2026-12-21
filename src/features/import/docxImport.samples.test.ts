@@ -4,7 +4,7 @@ import { importDocx } from "@/features/import/docxToDrafts";
 import { readDocxMeta } from "@/features/import/docxMeta";
 import { paginateDrafts } from "@/features/import/paginateDrafts";
 import { buildSampleDocx, type SampleKind } from "@/features/import/fixtures/buildSampleDocx";
-import { CLASSIC_PAGE } from "@/page/pageSpec";
+import { BOOK_1621_PAGE } from "@/page/pageSpec";
 
 const SAMPLES: SampleKind[] = [
   "baslikli",
@@ -67,18 +67,26 @@ describe("örnek docx içe aktarma", () => {
     expect(meta.page?.widthMm).toBeGreaterThan(200);
   });
 
-  it("uzun belge tek sayfaya sığmaz; paginate böler", async () => {
-    const { drafts } = await importDocx(await buildSampleDocx("uzun-sayfalar"));
-    const paged = paginateDrafts(drafts, {
-      pageWidthMm: CLASSIC_PAGE.widthMm,
-      pageHeightMm: CLASSIC_PAGE.heightMm,
-      marginTopMm: CLASSIC_PAGE.margins.top,
-      marginRightMm: CLASSIC_PAGE.margins.right,
-      marginBottomMm: CLASSIC_PAGE.margins.bottom,
-      marginLeftMm: CLASSIC_PAGE.margins.left,
+  it("uzun belge Word sayfa sonu yoksa uydurma kırılım eklemez", async () => {
+    const { drafts } = await importDocx(await buildSampleDocx("uzun-sayfalar"), {
+      pageSizePreset: "book1621",
+      pageWidthMm: BOOK_1621_PAGE.widthMm,
+      pageHeightMm: BOOK_1621_PAGE.heightMm,
+      marginTopMm: BOOK_1621_PAGE.margins.top,
+      marginRightMm: BOOK_1621_PAGE.margins.right,
+      marginBottomMm: BOOK_1621_PAGE.margins.bottom,
+      marginLeftMm: BOOK_1621_PAGE.margins.left,
     });
-    const breaks = paged.filter((d) => d.type === "pageBreak").length;
-    expect(breaks).toBeGreaterThanOrEqual(2);
-    expect(paged.length).toBeGreaterThan(drafts.length);
+    expect(drafts.length).toBeGreaterThan(8);
+    expect(drafts.some((d) => d.type === "pageBreak")).toBe(false);
+    const paged = paginateDrafts(drafts, {
+      pageWidthMm: BOOK_1621_PAGE.widthMm,
+      pageHeightMm: BOOK_1621_PAGE.heightMm,
+      marginTopMm: BOOK_1621_PAGE.margins.top,
+      marginRightMm: BOOK_1621_PAGE.margins.right,
+      marginBottomMm: BOOK_1621_PAGE.margins.bottom,
+      marginLeftMm: BOOK_1621_PAGE.margins.left,
+    });
+    expect(paged.filter((d) => d.type === "pageBreak").length).toBeGreaterThanOrEqual(1);
   });
 });

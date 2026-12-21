@@ -43,12 +43,7 @@ export function BookStylesEditor({ book }: { book: Book }) {
         marginRightMm: book.marginRightMm,
         marginBottomMm: book.marginBottomMm,
         marginLeftMm: book.marginLeftMm,
-        bookExtrasJson: JSON.stringify({
-          textStyles: next.textStyles,
-          coverTheme: next.coverTheme,
-          bleedMm: next.bleedMm,
-          frontMatterLocked: next.frontMatterLocked,
-        }),
+        bookExtrasJson: JSON.stringify(next),
       },
       { silent: true },
     );
@@ -114,7 +109,7 @@ export function BookStylesEditor({ book }: { book: Book }) {
           checked={extras.frontMatterLocked}
           onChange={(event) => patchExtras({ frontMatterLocked: event.target.checked })}
         />
-        Ön bölümlerin sırası kilitli (Kapak, Önsöz, İçindekiler, Giriş)
+        Ön bölümlerin sırası kilitli (Kapak, Önsöz, İçerik, Giriş)
       </label>
     </div>
   );

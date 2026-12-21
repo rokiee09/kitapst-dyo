@@ -17,6 +17,22 @@ pub fn ensure_default_content(conn: &Connection, project_root: &Path) -> Result<
     }
 }
 
+fn apply_book_page_format(conn: &Connection, book_id: &str) -> Result<(), AppError> {
+    conn.execute(
+        "UPDATE book SET
+            page_size_preset = 'book1621',
+            page_width_mm = 160,
+            page_height_mm = 210,
+            margin_top_mm = 15,
+            margin_right_mm = 15,
+            margin_bottom_mm = 18,
+            margin_left_mm = 15
+         WHERE id = ?1",
+        [book_id],
+    )?;
+    Ok(())
+}
+
 fn seed_empty(conn: &Connection, project_root: &Path) -> Result<(), AppError> {
     seed_named_book(conn, project_root, "Adsız Kitap")
 }
@@ -55,6 +71,7 @@ pub fn seed_named_book(conn: &Connection, project_root: &Path, title: &str) -> R
             ts
         ],
     )?;
+    apply_book_page_format(conn, &book_id)?;
     let front_first = crate::frontmatter::seed_book_front_matter(conn, &book_id)?;
     let content_id = new_id();
     let content_order = 4i64;
@@ -70,7 +87,6 @@ pub fn seed_named_book(conn: &Connection, project_root: &Path, title: &str) -> R
         0,
         json!({ "content": rich_paragraph("Yazmaya buradan başlayın.") }),
     )?;
-    crate::frontmatter::ensure_chapter_front_pages(conn, &book_id, &content_id)?;
     crate::frontmatter::refresh_book_toc(conn, &book_id)?;
     let open_id = if front_first.is_empty() {
         content_id.clone()
@@ -122,6 +138,7 @@ fn seed_demo(conn: &Connection, project_root: &Path) -> Result<(), AppError> {
             ts
         ],
     )?;
+    apply_book_page_format(conn, &book_id)?;
 
     let preface = insert_chapter(conn, &book_id, None, "Önsöz", None, 0)?;
     insert_chapter(conn, &book_id, None, "Giriş", Some("1"), 1)?;

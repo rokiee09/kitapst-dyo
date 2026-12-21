@@ -155,7 +155,7 @@ fn export_epub(
     )?;
 
     zip.start_file("EPUB/css/book.css", deflated)?;
-    zip.write_all(EPUB_CSS.as_bytes())?;
+    zip.write_all(epub_css(book).as_bytes())?;
 
     let mut manifest = String::from(
         r#"<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
@@ -166,16 +166,26 @@ fn export_epub(
     let mut image_counter = 0usize;
 
     for (index, chapter) in chapters.iter().enumerate() {
+        let inject_heading = chapter
+            .blocks
+            .iter()
+            .find(|block| block.block_type != "pageBreak")
+            .map(|block| block.block_type != "heading")
+            .unwrap_or(true);
         let mut xhtml = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="tr">
 <head><title>{}</title><link rel="stylesheet" href="css/book.css"/></head>
 <body id="chapter-{}">
-<h1>{}</h1>
+{}
 "#,
             escape_xml(&chapter_heading(&chapter.chapter)),
             chapter.chapter.id,
-            escape_xml(&chapter_heading(&chapter.chapter)),
+            if inject_heading {
+                format!("<h1>{}</h1>", escape_xml(&chapter_heading(&chapter.chapter)))
+            } else {
+                String::new()
+            },
         );
         let mut caption_counts = CaptionCounts::default();
         for block in &chapter.blocks {
@@ -190,13 +200,6 @@ fn export_epub(
             }
             xhtml.push_str(&html);
         }
-        xhtml.push_str(&page_number_html(
-            book,
-            PageMark {
-                n: book.page_number_start + index as i64,
-                roman: database::is_front_matter_title(&chapter.chapter.title),
-            },
-        ));
         xhtml.push_str("</body></html>");
         let href = format!("chapter-{index}.xhtml");
         zip.start_file(format!("EPUB/{href}"), deflated)?;
@@ -214,7 +217,7 @@ fn export_epub(
     let nav = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="tr">
-<head><title>İçindekiler</title></head>
+<head><title>İçerik</title></head>
 <body>
 <nav epub:type="toc"><ol>{}</ol></nav>
 </body></html>"#,
@@ -487,7 +490,7 @@ fn write_plain_pdf(
 ) -> Result<(), AppError> {
     let mut pages: Vec<Vec<String>> = Vec::new();
     for chapter in chapters {
-        for slice in split_export_pages(&chapter.blocks, true) {
+        for slice in split_export_pages(&chapter.blocks, true, book) {
             let mut text = String::new();
             for block in slice {
                 let extracted = extract_plain(&block.data);
@@ -671,7 +674,7 @@ fn build_html(
         ""
     };
     for chapter in chapters.iter() {
-        let slices = split_export_pages(&chapter.blocks, paged);
+        let slices = split_export_pages(&chapter.blocks, paged, book);
         let start = page_starts
             .get(&chapter.chapter.id)
             .copied()
@@ -680,18 +683,18 @@ fn build_html(
                 roman: false,
             });
         let is_cover = chapter.chapter.title == "Kapak";
-        let is_toc = chapter.chapter.title == "İçindekiler";
+        let is_toc = chapter.chapter.title == "İçindekiler" || chapter.chapter.title == "İçerik";
         for (slice_index, slice) in slices.iter().enumerate() {
             let mark = PageMark {
                 n: start.n + slice_index as i64,
                 roman: start.roman,
             };
             let sheet_class = if is_cover {
-                "sheet cover"
+                "sheet book-page cover"
             } else if is_toc {
-                "sheet toc"
+                "sheet book-page toc"
             } else {
-                "sheet"
+                "sheet book-page"
             };
             let id_attr = if slice_index == 0 {
                 format!(" id=\"chapter-{}\"", chapter.chapter.id)
@@ -789,7 +792,7 @@ fn compute_page_starts(
     let mut roman_n = 1i64;
     let mut arabic_n = book.page_number_start.max(0);
     for chapter in chapters {
-        let pages = split_export_pages(&chapter.blocks, paged).len().max(1) as i64;
+        let pages = split_export_pages(&chapter.blocks, paged, book).len().max(1) as i64;
         let front = database::is_front_matter_title(&chapter.chapter.title);
         if front {
             map.insert(
@@ -818,7 +821,7 @@ fn render_toc_nav(
     chapters: &[RenderedChapter],
     page_starts: &std::collections::HashMap<String, PageMark>,
 ) -> String {
-    let mut html = String::from("<h1 style=\"text-align:center\">İçindekiler</h1><ol class=\"toc-list\">");
+    let mut html = String::from("<h1 style=\"text-align:center\">İçerik</h1><ol class=\"toc-list\">");
     for chapter in chapters {
         if database::is_front_matter_title(&chapter.chapter.title) {
             continue;
@@ -860,25 +863,207 @@ fn hidden_in_pdf(block: &ContentBlock) -> bool {
     matches!(block.data.get("showInPdf"), Some(value) if value.as_bool() == Some(false))
 }
 
-fn split_export_pages(blocks: &[ContentBlock], paged: bool) -> Vec<Vec<ContentBlock>> {
+fn split_export_pages(blocks: &[ContentBlock], paged: bool, book: &Book) -> Vec<Vec<ContentBlock>> {
     if !paged {
         return vec![blocks.to_vec()];
     }
+    let page = crate::page_spec::resolve_page_spec(book);
+    let px = crate::page_spec::page_pixels(&page);
+    let content_width = (px.width - px.padding_left - px.padding_right).max(80.0);
+    let content_height = (px.height - px.padding_top - px.padding_bottom).max(120.0);
+    let flow: Vec<&ContentBlock> = blocks.iter().filter(|block| !is_free_block(block)).collect();
+    let free: Vec<&ContentBlock> = blocks.iter().filter(|block| is_free_block(block)).collect();
+
     let mut pages: Vec<Vec<ContentBlock>> = vec![Vec::new()];
-    for block in blocks {
+    let mut used = 0.0;
+    let start_page = |pages: &mut Vec<Vec<ContentBlock>>, used: &mut f64| {
+        pages.push(Vec::new());
+        *used = 0.0;
+    };
+
+    for block in flow {
         if block.block_type == "pageBreak" {
-            pages.push(Vec::new());
+            start_page(&mut pages, &mut used);
             continue;
+        }
+        let height = estimate_block_height(block, content_width, book).max(1.0);
+        if height > content_height {
+            if !pages.last().map(|page| page.is_empty()).unwrap_or(true) {
+                start_page(&mut pages, &mut used);
+            }
+            if let Some(last) = pages.last_mut() {
+                last.push(block.clone());
+            }
+            start_page(&mut pages, &mut used);
+            continue;
+        }
+        if used + height > content_height + 6.0 && (used > 0.0 || !pages.last().map(|page| page.is_empty()).unwrap_or(true)) {
+            start_page(&mut pages, &mut used);
         }
         if let Some(last) = pages.last_mut() {
             last.push(block.clone());
         }
+        used += height;
     }
-    pages.retain(|page| !page.is_empty());
+
+    while pages.len() > 1 && pages.last().map(|page| page.is_empty()).unwrap_or(false) {
+        pages.pop();
+    }
+    let max_free = free
+        .iter()
+        .map(|block| free_page_index(block))
+        .max()
+        .unwrap_or(0);
+    while pages.len() <= max_free {
+        pages.push(Vec::new());
+    }
     if pages.is_empty() {
-        vec![Vec::new()]
+        pages.push(Vec::new());
+    }
+    for (index, page) in pages.iter_mut().enumerate() {
+        for block in &free {
+            if free_page_index(block) == index {
+                page.push((*block).clone());
+            }
+        }
+    }
+    pages
+}
+
+fn is_free_block(block: &ContentBlock) -> bool {
+    matches!(
+        block.style.get("placement").and_then(|value| value.as_str()),
+        Some("free" | "freeFront" | "freeBehind")
+    )
+}
+
+fn free_page_index(block: &ContentBlock) -> usize {
+    block
+        .style
+        .get("pageIndex")
+        .and_then(|value| value.as_f64())
+        .map(|value| value.max(0.0).round() as usize)
+        .unwrap_or(0)
+}
+
+fn estimate_block_height(block: &ContentBlock, content_width: f64, book: &Book) -> f64 {
+    let pad = if block.style.get("marginTop").is_some() || block.style.get("marginBottom").is_some() {
+        0.0
     } else {
-        pages
+        8.0
+    };
+    let extra = pad
+        + block.style.get("marginTop").and_then(|value| value.as_f64()).unwrap_or(0.0)
+        + block.style.get("marginBottom").and_then(|value| value.as_f64()).unwrap_or(0.0);
+    match block.block_type.as_str() {
+        "pageBreak" => 0.0,
+        "divider" => 24.0 + extra,
+        "image" => {
+            let width_pct = block
+                .style
+                .get("width")
+                .and_then(|value| value.as_f64())
+                .or_else(|| block.data.get("width").and_then(|value| value.as_f64()))
+                .unwrap_or(100.0)
+                .clamp(8.0, 100.0);
+            let width = (content_width * width_pct / 100.0).max(24.0);
+            let from_mm = block
+                .style
+                .get("heightMm")
+                .and_then(|value| value.as_f64())
+                .unwrap_or(0.0)
+                * crate::page_spec::MM_TO_PX;
+            let image_height = if from_mm > 0.0 { from_mm } else { width * 0.62 };
+            let caption = if block.data.get("captionVisible").and_then(|value| value.as_bool()) == Some(false) {
+                0.0
+            } else {
+                22.0
+            };
+            image_height + caption + extra
+        }
+        "video" => 220.0 + extra,
+        "qr" => 190.0 + extra,
+        "table" => {
+            let rows = block
+                .data
+                .get("rows")
+                .and_then(|value| value.as_array())
+                .map(|rows| rows.len().max(1) as f64)
+                .unwrap_or(2.0);
+            rows * 34.0 + extra
+        }
+        "code" => {
+            let lines = collect_plain_text(&block.data).lines().count().max(1) as f64;
+            lines * 18.0 + 28.0 + extra
+        }
+        _ => {
+            let heading = heading_level(block);
+            let font_size = block
+                .style
+                .get("fontSize")
+                .and_then(|value| value.as_f64())
+                .unwrap_or(match heading {
+                    Some(1) => 28.0,
+                    Some(3) => 18.0,
+                    Some(_) => 22.0,
+                    None => 15.0,
+                });
+            let line_height = block
+                .style
+                .get("lineHeight")
+                .and_then(|value| value.as_f64())
+                .unwrap_or(if heading.is_some() { 1.25 } else { book.line_height.max(1.0) });
+            let text = collect_plain_text(&block.data);
+            let chars_per_line = (content_width / (font_size * 0.48).max(6.0)).floor().max(8.0);
+            let paragraphs = text.split('\n').filter(|part| !part.trim().is_empty()).count().max(1) as f64;
+            let lines = paragraphs.max((text.chars().count().max(1) as f64 / chars_per_line).ceil());
+            let margin = if heading.is_some() { 10.0 } else { 11.0 };
+            lines * font_size * line_height + margin + extra
+        }
+    }
+}
+
+fn heading_level(block: &ContentBlock) -> Option<u64> {
+    if block.block_type != "heading" {
+        return None;
+    }
+    block
+        .style
+        .get("headingSize")
+        .and_then(|value| value.as_u64())
+        .or_else(|| block.data.get("level").and_then(|value| value.as_u64()))
+        .filter(|level| (1..=3).contains(level))
+}
+
+fn collect_plain_text(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::String(text) => text.clone(),
+        serde_json::Value::Array(items) => items
+            .iter()
+            .map(collect_plain_text)
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "),
+        serde_json::Value::Object(map) => {
+            let own = map
+                .get("text")
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .to_string();
+            let nested = map
+                .iter()
+                .filter(|(key, _)| key.as_str() != "text")
+                .map(|(_, nested)| collect_plain_text(nested))
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            [own, nested]
+                .into_iter()
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        }
+        _ => String::new(),
     }
 }
 
@@ -1053,6 +1238,21 @@ fn wrap_block_style(block: &ContentBlock, inner: String) -> String {
     if let Some(line_height) = style.get("lineHeight").and_then(|value| value.as_f64()) {
         css.push_str(&format!("line-height:{line_height};"));
     }
+    if let Some(margin_top) = style.get("marginTop").and_then(|value| value.as_f64()) {
+        css.push_str(&format!("margin-top:{margin_top}px;"));
+    }
+    if let Some(margin_bottom) = style.get("marginBottom").and_then(|value| value.as_f64()) {
+        css.push_str(&format!("margin-bottom:{margin_bottom}px;"));
+    }
+    if let Some(margin_left) = style.get("marginLeft").and_then(|value| value.as_f64()) {
+        css.push_str(&format!("margin-left:{margin_left}px;"));
+    }
+    if let Some(margin_right) = style.get("marginRight").and_then(|value| value.as_f64()) {
+        css.push_str(&format!("margin-right:{margin_right}px;"));
+    }
+    if let Some(indent) = style.get("textIndent").and_then(|value| value.as_f64()) {
+        css.push_str(&format!("text-indent:{indent}px;"));
+    }
     let list_marker = if block.block_type == "heading" {
         None
     } else {
@@ -1085,6 +1285,7 @@ fn wrap_block_style(block: &ContentBlock, inner: String) -> String {
     } else {
         String::new()
     };
+    let extra_attrs = block_export_attrs(block);
     let is_free = matches!(
         placement,
         "free" | "freeFront" | "freeBehind"
@@ -1101,7 +1302,7 @@ fn wrap_block_style(block: &ContentBlock, inner: String) -> String {
             "position:absolute;left:{x}%;top:{y}%;width:{width}%;box-sizing:border-box;z-index:{z};"
         ));
         return format!(
-            r#"<div class="textbox" data-block-kind="{}" style="{css}"{marker_attr}>{inner}</div>"#,
+            r#"<div class="textbox" data-block-kind="{}" style="{css}"{marker_attr}{extra_attrs}>{inner}</div>"#,
             escape_html(&block.block_type)
         );
     }
@@ -1114,9 +1315,26 @@ fn wrap_block_style(block: &ContentBlock, inner: String) -> String {
         css.push_str("float:right;clear:right;width:180px;max-width:42%;margin:0 0 16px 16px;");
     }
     format!(
-        r#"<div data-block-kind="{}" style="{css}"{marker_attr}>{inner}</div>"#,
+        r#"<div data-block-kind="{}" style="{css}"{marker_attr}{extra_attrs}>{inner}</div>"#,
         escape_html(&block.block_type)
     )
+}
+
+fn block_export_attrs(block: &ContentBlock) -> String {
+    let mut attrs = String::new();
+    if let Some(text_style) = block.style.get("textStyle").and_then(|value| value.as_str()) {
+        attrs.push_str(&format!(r#" data-text-style="{}""#, escape_html(text_style)));
+    }
+    let has_font_size = block.style.get("fontSize").and_then(|value| value.as_f64()).is_some();
+    if has_font_size {
+        attrs.push_str(r#" data-block-font="""#);
+    } else if let Some(level) = heading_level(block) {
+        attrs.push_str(&format!(r#" data-heading-size="{level}""#));
+    }
+    if block.style.get("marginTop").is_some() || block.style.get("marginBottom").is_some() {
+        attrs.push_str(r#" data-spaced="""#);
+    }
+    attrs
 }
 
 #[derive(Default)]
@@ -1595,7 +1813,14 @@ const PDF_BLOCK_CSS: &str = r#"
 .sheet::after{content:"";display:block;clear:both}
 [data-block-kind="qr"]{float:right;clear:right;width:160px;margin:0 0 12px 12px}
 .sheet img,.sheet p,.sheet h1,.sheet h2,.sheet h3,.sheet ul,.sheet ol,.sheet table{max-width:100%}
-h1,h2,h3{font-size:22px;margin:0 0 12px}
+.sheet,.book-page{font-family:"Segoe UI","Inter",system-ui,sans-serif;color:#152033;line-height:1.15;word-break:break-word}
+.sheet p{margin:0 0 0.7em;line-height:inherit;font-size:15px}
+.sheet h1,.sheet h2,.sheet h3{font-weight:700;line-height:1.25;margin:0 0 0.45em;font-size:inherit;color:#000}
+.sheet [data-block-kind]{padding:4px 0}
+.sheet [data-spaced]{padding:0}
+.sheet [data-heading-size="1"]{font-size:28px;font-weight:700;line-height:1.25}
+.sheet [data-heading-size="2"]{font-size:22px;font-weight:700;line-height:1.25}
+.sheet [data-heading-size="3"]{font-size:18px;font-weight:700;line-height:1.25}
 .title{font-size:36px;margin:0}
 .subtitle,.author,.kicker{color:#5b6578}
 .toc-list{list-style:none;padding:0;margin:12px 0}
@@ -1604,7 +1829,7 @@ h1,h2,h3{font-size:22px;margin:0 0 12px}
 .toc-title{flex:0 1 auto}
 .toc-dots{flex:1 1 auto;border-bottom:1px dotted #94a3b8;min-width:24px;transform:translateY(-4px)}
 .toc-page{flex:0 0 auto;font-variant-numeric:tabular-nums}
-img{max-width:100%;max-height:360px;height:auto;object-fit:contain}
+img{max-width:100%;height:auto;object-fit:contain}
 figure.qr{display:flex;flex-direction:column;align-items:center;margin:16px 0;text-align:center;break-inside:avoid}
 .qr-svg,figure.qr svg{width:160px;height:160px;background:#fff}
 figure.qr figcaption,.media-cap{font-size:11px;color:#6b6478;margin-top:6px;text-align:center}
@@ -1639,4 +1864,14 @@ table{font-size:0.95rem;display:block;overflow-x:auto}
 .toc{position:sticky;top:0}
 "#;
 
-const EPUB_CSS: &str = "body{font-family:serif;line-height:1.5;position:relative}img{max-width:100%}figure.qr{text-align:center;margin:16px 0}figure.qr img{width:160px;height:160px}.media-cap{font-size:11px;color:#555;text-align:center;margin-top:6px}.page-num{margin-top:32px;font-size:12px;text-align:center;opacity:.7}ul{list-style:disc;padding-left:1.4em}ol{list-style:decimal;padding-left:1.4em}[data-list-marker] ul,[data-list-marker] ol{list-style-type:var(--ks-list-type)}[data-heading-size=\"1\"]{font-size:28px;font-weight:700}[data-heading-size=\"2\"]{font-size:22px;font-weight:700}[data-heading-size=\"3\"]{font-size:18px;font-weight:700}h1,h2,h3{list-style:none}[data-block-kind=\"heading\"] ul,[data-block-kind=\"heading\"] ol,[data-block-kind=\"heading\"] li{list-style:none;padding-left:0}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:6px}";
+fn epub_css(book: &Book) -> String {
+    let extras = crate::book_extras::parse_book_extras(book);
+    let styles = extras.text_styles_css.replace(".sheet", "body");
+    format!(
+        "body{{margin:0;padding:1em 1.1em 1.4em;font-family:{};line-height:{};color:{};background:{}}}p{{margin:0 0 0.7em;font-size:15px}}h1,h2,h3{{font-weight:700;line-height:1.25;margin:0 0 0.45em;color:#000}}img{{max-width:100%;height:auto}}figure.qr{{text-align:center;margin:16px 0}}figure.qr img{{width:160px;height:160px}}.media-cap{{font-size:11px;color:#555;text-align:center;margin-top:6px}}.page-break{{break-before:page;page-break-before:always;height:0;margin:0;border:0}}.textbox{{position:relative!important;left:auto!important;top:auto!important;margin:0.6em 0}}ul{{list-style:disc;padding-left:1.4em}}ol{{list-style:decimal;padding-left:1.4em}}[data-list-marker] ul,[data-list-marker] ol{{list-style-type:var(--ks-list-type)}}[data-heading-size=\"1\"]{{font-size:28px;font-weight:700}}[data-heading-size=\"2\"]{{font-size:22px;font-weight:700}}[data-heading-size=\"3\"]{{font-size:18px;font-weight:700}}h1,h2,h3{{list-style:none}}[data-block-kind=\"heading\"] ul,[data-block-kind=\"heading\"] ol,[data-block-kind=\"heading\"] li{{list-style:none;padding-left:0}}table{{border-collapse:collapse;width:100%}}th,td{{border:1px solid #999;padding:6px}}{styles}",
+        escape_html(&book.font_family),
+        book.line_height,
+        escape_html(&book.ink_color),
+        escape_html(&book.page_color),
+    )
+}

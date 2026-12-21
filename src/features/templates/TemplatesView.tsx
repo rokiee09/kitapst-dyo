@@ -8,7 +8,7 @@ import { useEditorStore } from "@/stores/editorStore";
 import { useUiStore } from "@/stores/uiStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { BOOK_PAGE_STRUCTURES, type BookPageStructureId } from "@/features/templates/bookPages";
-import { addBookPage, applyBookPageToCurrent } from "@/features/templates/addBookPage";
+import { addBookPage } from "@/features/templates/addBookPage";
 import type { ChapterTemplate } from "@/types/domain";
 
 export function TemplatesView() {
@@ -67,7 +67,7 @@ export function TemplatesView() {
         <div>
           <h1 className="text-xl font-semibold">Sayfa yapıları</h1>
           <p className="mt-1 text-sm text-[#8aa0bd]">
-            Kapak, önsöz, içindekiler ve girişi yeni sayfa olarak ekleyin. Diğer düzenleri açık bölüme uygulayabilirsiniz.
+            Önsöz, içerik ve giriş isteğe bağlı eklenir. İlk bölüme otomatik eklenebilir; diğer bölümlerle paylaşılabilir.
           </p>
         </div>
         <div>
@@ -85,8 +85,8 @@ export function TemplatesView() {
                       <Button size="sm" onClick={() => void addBookPage(page.id)}>
                         Sayfa olarak ekle
                       </Button>
-                      <Button size="sm" variant="secondary" onClick={() => void applyBookPageToCurrent(page.id)}>
-                        Bu bölüme uygula
+                      <Button size="sm" variant="secondary" onClick={() => void addBookPage(page.id)}>
+                        Kitabın başına git
                       </Button>
                     </div>
                   </div>

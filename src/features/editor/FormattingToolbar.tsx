@@ -310,8 +310,8 @@ export function FormattingToolbar() {
       </DropdownMenu>
 
       <div className="ml-auto flex items-center gap-2">
-        <span className="hidden text-[10px] text-[#8aa0b8] sm:inline" title="Sayfa her zaman 760px; dar alanda Sığdır küçültür">
-          Sayfa 760px
+        <span className="hidden text-[10px] text-[#8aa0b8] sm:inline" title="Kitap sayfası 16×21 cm; dar alanda Sığdır küçültür">
+          16×21 cm
         </span>
         <select
           className="h-8 rounded-md border border-[#1c314c] bg-[#102038] px-2 text-xs text-white"

@@ -79,8 +79,24 @@ pub fn preset_defaults(preset: &str) -> PageSpec {
                 left: 18.0,
             },
         },
-        "custom" => classic_page(),
-        _ => classic_page(),
+        "book1621" => book_1621_page(),
+        "classic" => classic_page(),
+        "custom" => book_1621_page(),
+        _ => book_1621_page(),
+    }
+}
+
+pub fn book_1621_page() -> PageSpec {
+    PageSpec {
+        preset: "book1621".into(),
+        width_mm: 160.0,
+        height_mm: 210.0,
+        margins: PageMarginsMm {
+            top: 15.0,
+            right: 15.0,
+            bottom: 18.0,
+            left: 15.0,
+        },
     }
 }
 
@@ -140,17 +156,15 @@ pub fn build_sheet_css(spec: &PageSpec, paged: bool) -> String {
         format!(
             ":root{{--ks-page-preset:{}}}\
 @page{{size:{}mm {}mm;margin:0}}\
-html,body{{margin:0;padding:0;width:{}px;height:{}px;background:#fff;color:#152033;-webkit-print-color-adjust:exact;print-color-adjust:exact}}\
-.sheet{{width:{}px;height:{}px;max-height:{}px;box-sizing:border-box;padding:{pad};overflow:hidden;page-break-after:always;page-break-inside:avoid;break-after:page;break-inside:avoid;position:relative}}\
+html,body{{margin:0;padding:0;width:{}px;height:auto;background:#fff;color:#152033;-webkit-print-color-adjust:exact;print-color-adjust:exact}}\
+.sheet{{width:{}px;min-height:{}px;height:auto;box-sizing:border-box;padding:{pad};overflow:visible;page-break-after:always;break-after:page;position:relative}}\
 .sheet:last-child{{page-break-after:auto;break-after:auto}}\
 .page-num{{position:absolute;bottom:{}px;left:{}px;right:{}px;font-size:12px;letter-spacing:.08em;opacity:.7}}",
             spec.preset,
             fmt(spec.width_mm),
             fmt(spec.height_mm),
             fmt(px.width),
-            fmt(px.height),
             fmt(px.width),
-            fmt(px.height),
             fmt(px.height),
             fmt(page_num_bottom),
             fmt(px.padding_left),

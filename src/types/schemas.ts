@@ -19,6 +19,7 @@ export const blockStyleSchema = z.object({
   widthMm: z.number().optional(),
   heightMm: z.number().optional(),
   anchorBlockId: z.string().nullable().optional(),
+  pageIndex: z.number().int().min(0).max(999).optional(),
   textStyle: z.string().optional(),
 });
 
@@ -54,7 +55,7 @@ export const updateBookSchema = z.object({
   pageNumberAlign: z.enum(["left", "center", "right"]).optional(),
   pageNumberStart: z.number().int().min(0).max(9999).optional(),
   lineHeight: z.number().min(1).max(3).optional(),
-  pageSizePreset: z.enum(["classic", "a4", "a5", "book1724", "custom"]).optional(),
+  pageSizePreset: z.enum(["classic", "a4", "a5", "book1724", "book1621", "custom"]).optional(),
   pageWidthMm: z.number().min(80).max(400).optional(),
   pageHeightMm: z.number().min(80).max(500).optional(),
   marginTopMm: z.number().min(0).max(80).optional(),

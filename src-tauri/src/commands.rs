@@ -60,7 +60,7 @@ pub fn update_book(
         .page_size_preset
         .as_deref()
         .map(str::trim)
-        .filter(|value| matches!(*value, "classic" | "a4" | "a5" | "book1724" | "custom"))
+        .filter(|value| matches!(*value, "classic" | "a4" | "a5" | "book1724" | "book1621" | "custom"))
         .unwrap_or(&book.page_size_preset)
         .to_string();
     conn.execute(
@@ -184,14 +184,6 @@ pub fn create_chapter(
     )?;
     if let Some(template_id) = payload.template_id.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
         crate::extras::insert_template_blocks(&conn, &id, template_id)?;
-    } else if payload.parent_id.is_none()
-        && !matches!(
-            title,
-            "Kapak" | "Önsöz" | "Giriş" | "İçindekiler"
-        )
-    {
-        // Her yeni üst bölümde Önsöz / Giriş / İçindekiler otomatik oluşur.
-        crate::frontmatter::ensure_chapter_front_pages(&conn, &payload.book_id, &id)?;
     }
     database::renumber_book_chapters(&conn, &payload.book_id)?;
     if let Some(parent) = payload.parent_id.as_deref() {

@@ -9,7 +9,7 @@ import { updateBookSchema } from "@/types/schemas";
 import { assetService } from "@/services/assets";
 import { pickLocalFile } from "@/utils/filePicker";
 import {
-  CLASSIC_PAGE,
+  DEFAULT_PAGE,
   PAGE_PRESETS,
   PAGE_PRESET_OPTIONS,
   normalizePreset,
@@ -383,7 +383,7 @@ function PageSizeCard({
           value={normalizePreset(book.pageSizePreset)}
           onChange={(event) => {
             const preset = normalizePreset(event.target.value);
-            const next = preset === "custom" ? CLASSIC_PAGE : PAGE_PRESETS[preset];
+            const next = preset === "custom" ? DEFAULT_PAGE : PAGE_PRESETS[preset];
             savePage({
               pageSizePreset: preset,
               pageWidthMm: next.widthMm,

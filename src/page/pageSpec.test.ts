@@ -26,12 +26,21 @@ describe("pageSpec", () => {
     expect(spec.heightMm).toBe(297);
   });
 
+  it("varsayılan kitap 16×21 cm ve sol boşluk 15 mm", () => {
+    const spec = resolvePageSpec({});
+    expect(spec.preset).toBe("book1621");
+    expect(spec.widthMm).toBe(160);
+    expect(spec.heightMm).toBe(210);
+    expect(spec.margins.left).toBe(15);
+  });
+
   it("PDF CSS @page boyutunu mm olarak yazar", () => {
     const css = buildSheetCss(CLASSIC_PAGE, "pdf");
     expect(css).toContain("@page{size:");
     expect(css).toContain("mm");
     expect(css).toContain("width:760px");
-    expect(css).toContain("height:920px");
+    expect(css).toContain("min-height:920px");
+    expect(css).toContain("height:auto");
   });
 
   it("özel kenar boşluğu preset üzerine yazılır", () => {

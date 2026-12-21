@@ -39,7 +39,7 @@ export function flattenChapterTree(nodes: ChapterNode[]): ChapterNode[] {
 
 export function displayChapterLabel(chapter: Pick<Chapter, "number" | "title">): string {
   const title = chapter.title.trim();
-  if (!chapter.number) return chapter.title;
+  if (!chapter.number) return isFrontMatterTitle(chapter.title) ? frontMatterLabel(chapter.title) : chapter.title;
   if (isAutoPageTitle(title)) return `Sayfa ${chapter.number}`;
   if (title === chapter.number || title.startsWith(`${chapter.number} `)) return title;
   return `${chapter.number}  ${chapter.title}`;
@@ -52,8 +52,52 @@ export function isAutoPageTitle(title: string): boolean {
   return rest.length > 0 && /^[\d.]+$/.test(rest);
 }
 
+export const FRONT_MATTER_ORDER = ["Kapak", "Önsöz", "İçerik", "İçindekiler", "Giriş", "Fihrist"] as const;
+
+export function isContentsTitle(title: string): boolean {
+  return title === "İçerik" || title === "İçindekiler";
+}
+
 export function isFrontMatterTitle(title: string): boolean {
-  return title === "Kapak" || title === "Önsöz" || title === "Giriş" || title === "İçindekiler";
+  return (
+    title === "Kapak" ||
+    title === "Önsöz" ||
+    title === "Giriş" ||
+    title === "Fihrist" ||
+    isContentsTitle(title)
+  );
+}
+
+export function frontMatterRank(title: string): number {
+  if (title === "Kapak") return 0;
+  if (title === "Önsöz") return 1;
+  if (isContentsTitle(title)) return 2;
+  if (title === "Giriş") return 3;
+  if (title === "Fihrist") return 4;
+  return 50;
+}
+
+export function frontMatterLabel(title: string): string {
+  return isContentsTitle(title) ? "İçerik" : title;
+}
+
+export function firstBodyChapter(chapters: Chapter[]): Chapter | null {
+  return (
+    chapters
+      .filter((chapter) => !chapter.parentId && !isFrontMatterTitle(chapter.title))
+      .sort((a, b) => a.order - b.order)[0] ?? null
+  );
+}
+
+export function splitBookTree(nodes: ChapterNode[]): { front: ChapterNode[]; body: ChapterNode[] } {
+  const front: ChapterNode[] = [];
+  const body: ChapterNode[] = [];
+  for (const node of nodes) {
+    if (isFrontMatterTitle(node.title)) front.push(node);
+    else body.push(node);
+  }
+  front.sort((a, b) => frontMatterRank(a.title) - frontMatterRank(b.title) || a.order - b.order);
+  return { front, body };
 }
 
 export function pageSheetFamily(chapters: Chapter[], currentId: string | null) {
